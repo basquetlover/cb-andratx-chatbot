@@ -1,0 +1,1136 @@
+
+---
+import Layout from "@layouts/Layout.astro";
+import Patrocinadores from "@sections/Patrocinadores.astro";
+
+import {
+  PLATAFORMAS_CALENDARIO,
+} from "../../utils/calendario/suscripcionesCalendario";
+
+export const prerender = false;
+
+const funcionamiento = [
+  {
+    numero: "01",
+
+    titulo: "Selecciona tus partidos",
+
+    descripcion:
+      "Elige todos los partidos del club, los partidos en casa, los partidos fuera o únicamente los equipos que te interesan.",
+
+    icono: "filter",
+  },
+
+  {
+    numero: "02",
+
+    titulo: "Añade la suscripción",
+
+    descripcion:
+      "Copia el enlace generado y añádelo a tu aplicación de calendario siguiendo las instrucciones correspondientes.",
+
+    icono: "calendar",
+  },
+
+  {
+    numero: "03",
+
+    titulo: "Mantente al día",
+
+    descripcion:
+      "Los partidos se actualizan automáticamente cuando tu aplicación vuelve a consultar nuestro calendario oficial.",
+
+    icono: "refresh",
+  },
+];
+
+const ventajas = [
+  {
+    titulo: "Actualización automática",
+
+    descripcion:
+      "Los nuevos partidos y los cambios de fecha, hora o instalación se incorporan al calendario durante las siguientes sincronizaciones.",
+  },
+
+  {
+    titulo: "Personalizado para ti",
+
+    descripcion:
+      "Puedes elegir qué partidos o equipos quieres consultar en tu calendario personal.",
+  },
+
+  {
+    titulo: "Gratuito y sin registro",
+
+    descripcion:
+      "No necesitas crear una cuenta en nuestra web para suscribirte al calendario público de partidos.",
+  },
+
+  {
+    titulo: "Cancela cuando quieras",
+
+    descripcion:
+      "Puedes eliminar la suscripción directamente desde tu aplicación de calendario.",
+  },
+];
+
+const coloresPlataformas: Record<
+  string,
+  string
+> = {
+  google: "#4285f4",
+
+  apple: "#e34f4f",
+
+  outlook: "#0078d4",
+
+  otros: "#808080",
+};
+
+const preguntasFrecuentes = [
+  {
+    pregunta:
+      "¿Qué diferencia hay entre importar y suscribirse a un calendario?",
+
+    respuesta:
+      "Importar un archivo ICS crea una copia de los partidos disponibles en ese momento. Suscribirse mediante un enlace permite que tu aplicación consulte automáticamente el calendario y reciba futuras actualizaciones.",
+  },
+
+  {
+    pregunta:
+      "¿Cuánto tardan en aparecer los partidos?",
+
+    respuesta:
+      "Depende de la aplicación utilizada. La primera sincronización puede ser inmediata o tardar varios minutos o incluso horas. Las siguientes actualizaciones también dependen de la frecuencia de consulta de cada aplicación.",
+  },
+
+  {
+    pregunta:
+      "¿Cuándo se actualizan los horarios?",
+
+    respuesta:
+      "Nuestro calendario incorpora la información oficial disponible y las correcciones realizadas por el club. Sin embargo, cada aplicación decide cuándo vuelve a consultar estos datos. Los cambios no tienen por qué aparecer inmediatamente.",
+  },
+
+  {
+    pregunta:
+      "¿Qué ocurre si un partido cambia de fecha o instalación?",
+
+    respuesta:
+      "El calendario mantiene un identificador permanente para cada partido. Esto permite que tu aplicación reconozca el mismo evento y actualice sus datos durante las siguientes sincronizaciones.",
+  },
+
+  {
+    pregunta:
+      "¿Qué ocurre si se aplaza un partido?",
+
+    respuesta:
+      "Cuando disponemos de información sobre el aplazamiento, el partido se identifica como aplazado. La nueva programación se incorporará cuando esté disponible.",
+  },
+
+  {
+    pregunta:
+      "¿Puedo suscribirme únicamente a determinados equipos?",
+
+    respuesta:
+      "Sí. Desde el calendario de nuestra web puedes seleccionar los equipos que te interesan y generar un enlace de suscripción personalizado.",
+  },
+
+  {
+    pregunta:
+      "¿Se actualiza la suscripción si cambio mis equipos favoritos?",
+
+    respuesta:
+      "No. La suscripción contiene los equipos favoritos seleccionados en el momento de generar el enlace. Si modificas tus favoritos, deberás generar una nueva suscripción para actualizar la selección.",
+  },
+
+  {
+    pregunta:
+      "¿Se incluyen los entrenamientos y eventos del club?",
+
+    respuesta:
+      "No. Actualmente las suscripciones externas incluyen únicamente los partidos públicos del club. Los entrenamientos y otros eventos deben consultarse desde nuestra web.",
+  },
+
+  {
+    pregunta:
+      "¿Puedo diferenciar los partidos en casa y fuera mediante colores?",
+
+    respuesta:
+      "Nuestro calendario proporciona información de color para los partidos en casa y fuera. No obstante, algunas aplicaciones, como Google Calendar, pueden utilizar un único color para toda la suscripción. También puedes suscribirte por separado a los partidos en casa y fuera y asignar manualmente un color a cada calendario.",
+  },
+
+  {
+    pregunta:
+      "¿Por qué los partidos tienen una duración de 90 minutos?",
+
+    respuesta:
+      "La hora de inicio corresponde a la programación disponible. La duración de 90 minutos es orientativa y permite visualizar correctamente los partidos dentro del calendario. La hora real de finalización puede variar.",
+  },
+
+  {
+    pregunta:
+      "¿Qué ocurre si un partido todavía no tiene hora confirmada?",
+
+    respuesta:
+      "Si conocemos la fecha, pero todavía no disponemos del horario, el partido puede aparecer como un evento de día completo. Se actualizará cuando se confirme su hora.",
+  },
+
+  {
+    pregunta:
+      "¿Puedo modificar los partidos desde mi calendario?",
+
+    respuesta:
+      "La suscripción es de solo lectura. Los cambios oficiales deben realizarse desde los sistemas del club. Esto evita que se modifique accidentalmente la programación compartida.",
+  },
+
+  {
+    pregunta:
+      "¿Qué ocurre cuando comienza una nueva temporada?",
+
+    respuesta:
+      "Las suscripciones generales consultan la temporada activa. Si dispones de una suscripción personalizada por equipos, puede ser necesario generar un nuevo enlace cuando cambie la temporada.",
+  },
+
+  {
+    pregunta:
+      "¿Por qué aparecen partidos duplicados?",
+
+    respuesta:
+      "Comprueba que no tengas varias suscripciones que incluyan los mismos partidos o una copia importada anteriormente. Puedes eliminar las suscripciones que ya no necesites.",
+  },
+
+  {
+    pregunta:
+      "¿Tiene algún coste suscribirse?",
+
+    respuesta:
+      "No. La suscripción al calendario oficial de partidos del C.B. Andratx es completamente gratuita.",
+  },
+
+  {
+    pregunta:
+      "¿Puedo consultar el calendario desde varios dispositivos?",
+
+    respuesta:
+      "Sí. Si utilizas una cuenta de calendario sincronizada entre dispositivos, normalmente podrás consultar la suscripción desde todos ellos. Esto depende de la aplicación y de la configuración de tu cuenta.",
+  },
+
+  {
+    pregunta:
+      "¿Cómo puedo cancelar mi suscripción?",
+
+    respuesta:
+      "Puedes eliminar o cancelar la suscripción desde la configuración de tu aplicación de calendario. No es necesario contactar con el club ni realizar ninguna gestión desde nuestra web.",
+  },
+];
+---
+
+<Layout
+  title="Suscripciones al calendario"
+  description="Sincroniza los partidos del C.B. Andratx con Google Calendar, Apple Calendar, Outlook y otras aplicaciones de calendario."
+  menu
+  menuMobile
+>
+  <main
+    class="mx-auto w-full max-w-6xl px-3 py-6 sm:px-4 md:py-10"
+  >
+    <!-- ============================================== -->
+    <!-- VOLVER AL CALENDARIO                          -->
+    <!-- ============================================== -->
+
+    <nav
+      class="mb-5"
+      aria-label="Navegación"
+    >
+      <a
+        href="/calendario"
+        class="inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m12 19-7-7 7-7" />
+          <path d="M19 12H5" />
+        </svg>
+
+        Volver al calendario
+      </a>
+    </nav>
+
+    <!-- ============================================== -->
+    <!-- CABECERA PRINCIPAL                            -->
+    <!-- ============================================== -->
+
+    <header
+      class="relative isolate overflow-hidden rounded-[2rem] bg-[#032a55] px-5 py-12 text-center text-white sm:px-8 md:py-16"
+    >
+      <div
+        class="pointer-events-none absolute -right-20 -top-32 -z-10 h-80 w-80 rounded-full bg-[#00adef]/30 blur-[100px]"
+        aria-hidden="true"
+      ></div>
+
+      <div
+        class="pointer-events-none absolute -bottom-32 -left-20 -z-10 h-80 w-80 rounded-full bg-[#ffc801]/15 blur-[100px]"
+        aria-hidden="true"
+      ></div>
+
+      <div
+        class="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-white/15 bg-white/10 text-[#ffc801]"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="34"
+          height="34"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M8 2v4" />
+
+          <path d="M16 2v4" />
+
+          <rect
+            width="18"
+            height="18"
+            x="3"
+            y="4"
+            rx="2"
+          />
+
+          <path d="M3 10h18" />
+
+          <path d="M12 14v4" />
+
+          <path d="M10 16h4" />
+        </svg>
+      </div>
+
+      <span
+        class="mt-5 inline-flex rounded-full border border-white/15 bg-white/10 px-4 py-1.5 text-xs font-medium text-white/90"
+      >
+        Calendario oficial C.B. Andratx
+      </span>
+
+      <h1
+        class="mx-auto mt-5 max-w-3xl text-3xl font-bold tracking-tight sm:text-4xl md:text-5xl"
+      >
+        Tu club, en tu calendario
+      </h1>
+
+      <p
+        class="mx-auto mt-5 max-w-2xl text-sm leading-7 text-white/75 sm:text-base"
+      >
+        Lleva contigo los partidos del C.B. Andratx
+        y consulta la programación de tus equipos
+        desde tu aplicación de calendario habitual.
+        Sin tener que añadir cada partido manualmente.
+      </p>
+
+      <a
+        href="/calendario#suscripcion-calendario"
+        class="mt-7 inline-flex items-center justify-center gap-2 rounded-xl bg-[#ffc801] px-6 py-3.5 text-sm font-semibold text-[#032a55] transition-colors hover:bg-[#ffda45] sm:text-base"
+      >
+        Sincronizar calendario
+
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="19"
+          height="19"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M5 12h14" />
+
+          <path d="m12 5 7 7-7 7" />
+        </svg>
+      </a>
+    </header>
+
+    <!-- ============================================== -->
+    <!-- FUNCIONAMIENTO                                -->
+    <!-- ============================================== -->
+
+    <section
+      class="mt-12 md:mt-16"
+      aria-labelledby="titulo-funcionamiento"
+    >
+      <div class="mx-auto max-w-2xl text-center">
+        <h2
+          id="titulo-funcionamiento"
+          class="text-2xl font-bold text-on-tertiary-fixed md:text-3xl"
+        >
+          ¿Cómo funciona?
+        </h2>
+
+        <p
+          class="mt-3 text-sm leading-6 text-on-surface-variant sm:text-base"
+        >
+          Suscribirte al calendario oficial del club
+          es sencillo y solo necesitas configurarlo
+          una vez.
+        </p>
+      </div>
+
+      <div
+        class="mt-7 grid gap-4 md:grid-cols-3"
+      >
+        {
+          funcionamiento.map((paso) => (
+            <article
+              class="relative overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-low p-6"
+            >
+              <span
+                class="absolute right-4 top-3 text-5xl font-bold text-on-surface-variant/10"
+                aria-hidden="true"
+              >
+                {paso.numero}
+              </span>
+
+              <span
+                class="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-container text-on-primary-container"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="25"
+                  height="25"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  {
+                    paso.icono === "filter" && (
+                      <>
+                        <path d="M4 7h16" />
+                        <path d="M7 12h10" />
+                        <path d="M10 17h4" />
+                      </>
+                    )
+                  }
+
+                  {
+                    paso.icono === "calendar" && (
+                      <>
+                        <rect
+                          x="3"
+                          y="4"
+                          width="18"
+                          height="18"
+                          rx="2"
+                        />
+
+                        <path d="M8 2v4" />
+
+                        <path d="M16 2v4" />
+
+                        <path d="M3 10h18" />
+
+                        <path d="M12 14v4" />
+
+                        <path d="M10 16h4" />
+                      </>
+                    )
+                  }
+
+                  {
+                    paso.icono === "refresh" && (
+                      <>
+                        <path d="M20 7v5h-5" />
+
+                        <path d="M4 17v-5h5" />
+
+                        <path d="M6 7a7 7 0 0 1 11-2l3 3" />
+
+                        <path d="M18 17a7 7 0 0 1-11 2l-3-3" />
+                      </>
+                    )
+                  }
+                </svg>
+              </span>
+
+              <h3
+                class="mt-5 text-lg font-semibold text-on-surface"
+              >
+                {paso.titulo}
+              </h3>
+
+              <p
+                class="mt-2 text-sm leading-6 text-on-surface-variant"
+              >
+                {paso.descripcion}
+              </p>
+            </article>
+          ))
+        }
+      </div>
+    </section>
+
+    <!-- ============================================== -->
+    <!-- VENTAJAS                                      -->
+    <!-- ============================================== -->
+
+    <section
+      class="mt-12 md:mt-16"
+      aria-labelledby="titulo-ventajas"
+    >
+      <div
+        class="rounded-3xl border border-outline-variant bg-surface-container-low p-5 sm:p-8"
+      >
+        <h2
+          id="titulo-ventajas"
+          class="text-xl font-bold text-on-surface md:text-2xl"
+        >
+          Una forma más sencilla de seguir al club
+        </h2>
+
+        <div
+          class="mt-6 grid gap-6 sm:grid-cols-2"
+        >
+          {
+            ventajas.map((ventaja) => (
+              <article
+                class="flex items-start gap-3"
+              >
+                <span
+                  class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-container text-on-primary-container"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m20 6-11 11-5-5" />
+                  </svg>
+                </span>
+
+                <div>
+                  <h3
+                    class="font-semibold text-on-surface"
+                  >
+                    {ventaja.titulo}
+                  </h3>
+
+                  <p
+                    class="mt-1 text-sm leading-6 text-on-surface-variant"
+                  >
+                    {ventaja.descripcion}
+                  </p>
+                </div>
+              </article>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================== -->
+    <!-- INSTRUCCIONES POR APLICACIÓN                  -->
+    <!-- ============================================== -->
+
+    <section
+      id="configuracion"
+      class="mt-12 scroll-mt-24 md:mt-16"
+      aria-labelledby="titulo-configuracion"
+    >
+      <div class="mx-auto max-w-2xl text-center">
+        <h2
+          id="titulo-configuracion"
+          class="text-2xl font-bold text-on-tertiary-fixed md:text-3xl"
+        >
+          Configura tu suscripción
+        </h2>
+
+        <p
+          class="mt-3 text-sm leading-6 text-on-surface-variant sm:text-base"
+        >
+          Selecciona la aplicación que utilizas
+          para consultar las instrucciones de alta
+          y cancelación de la suscripción.
+        </p>
+      </div>
+
+      <div
+        class="mx-auto mt-7 max-w-4xl space-y-3"
+      >
+        {
+          PLATAFORMAS_CALENDARIO.map(
+            (plataforma) => (
+              <details
+                class="grupo-desplegable group overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-low"
+              >
+                <summary
+                  class="flex cursor-pointer list-none items-center gap-4 p-4 sm:p-5"
+                >
+                  <span
+                    class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl"
+                    style={`background-color: ${
+                      coloresPlataformas[
+                        plataforma.id
+                      ] ?? "#808080"
+                    }18; color: ${
+                      coloresPlataformas[
+                        plataforma.id
+                      ] ?? "#808080"
+                    };`}
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="26"
+                      height="26"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect
+                        x="3"
+                        y="4"
+                        width="18"
+                        height="18"
+                        rx="2"
+                      />
+
+                      <path d="M8 2v4" />
+
+                      <path d="M16 2v4" />
+
+                      <path d="M3 10h18" />
+
+                      <path d="M8 14h2" />
+
+                      <path d="M14 14h2" />
+
+                      <path d="M8 18h2" />
+
+                      <path d="M14 18h2" />
+                    </svg>
+                  </span>
+
+                  <span class="min-w-0 flex-1">
+                    <span
+                      class="block text-base font-semibold text-on-surface"
+                    >
+                      {plataforma.nombre}
+                    </span>
+
+                    <span
+                      class="mt-1 block text-xs leading-5 text-on-surface-variant sm:text-sm"
+                    >
+                      {plataforma.descripcion}
+                    </span>
+                  </span>
+
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="indicador-desplegable shrink-0 text-on-surface-variant"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </summary>
+
+                <div
+                  class="border-t border-outline-variant px-5 pb-6 pt-5 sm:px-6"
+                >
+                  <div
+                    class="grid gap-7 md:grid-cols-2"
+                  >
+                    <div>
+                      <h3
+                        class="font-semibold text-on-surface"
+                      >
+                        Añadir el calendario
+                      </h3>
+
+                      <ol
+                        class="mt-4 space-y-3"
+                      >
+                        {
+                          plataforma.instrucciones.map(
+                            (instruccion, indice) => (
+                              <li
+                                class="flex items-start gap-3"
+                              >
+                                <span
+                                  class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-container text-xs font-semibold text-on-primary-container"
+                                >
+                                  {indice + 1}
+                                </span>
+
+                                <span
+                                  class="pt-1 text-sm leading-6 text-on-surface-variant"
+                                >
+                                  {instruccion}
+                                </span>
+                              </li>
+                            )
+                          )
+                        }
+                      </ol>
+                    </div>
+
+                    <div>
+                      <h3
+                        class="font-semibold text-on-surface"
+                      >
+                        Cancelar la suscripción
+                      </h3>
+
+                      <ol
+                        class="mt-4 space-y-3"
+                      >
+                        {
+                          plataforma.instruccionesBaja.map(
+                            (instruccion, indice) => (
+                              <li
+                                class="flex items-start gap-3"
+                              >
+                                <span
+                                  class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-container-high text-xs font-semibold text-on-surface"
+                                >
+                                  {indice + 1}
+                                </span>
+
+                                <span
+                                  class="pt-1 text-sm leading-6 text-on-surface-variant"
+                                >
+                                  {instruccion}
+                                </span>
+                              </li>
+                            )
+                          )
+                        }
+                      </ol>
+                    </div>
+                  </div>
+
+                  {
+                    plataforma.urlAyuda && (
+                      <a
+                        href={plataforma.urlAyuda}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="mt-6 inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
+                      >
+                        Consultar ayuda oficial
+
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M13 5h6v6" />
+
+                          <path d="m19 5-9 9" />
+
+                          <path d="M19 13v6H5V5h6" />
+                        </svg>
+                      </a>
+                    )
+                  }
+                </div>
+              </details>
+            )
+          )
+        }
+      </div>
+    </section>
+
+    <!-- ============================================== -->
+    <!-- INFORMACIÓN SOBRE ACTUALIZACIONES             -->
+    <!-- ============================================== -->
+
+    <section
+      class="mx-auto mt-8 max-w-4xl"
+      aria-labelledby="titulo-actualizaciones"
+    >
+      <div
+        class="flex items-start gap-4 rounded-2xl border border-primary/20 bg-primary-container/30 p-5"
+      >
+        <span
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-container text-on-primary-container"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="23"
+            height="23"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle
+              cx="12"
+              cy="12"
+              r="10"
+            />
+
+            <path d="M12 11v5" />
+
+            <path d="M12 8h.01" />
+          </svg>
+        </span>
+
+        <div>
+          <h3
+            id="titulo-actualizaciones"
+            class="font-semibold text-on-surface"
+          >
+            Información importante sobre la sincronización
+          </h3>
+
+          <p
+            class="mt-2 text-sm leading-6 text-on-surface-variant"
+          >
+            Las aplicaciones de calendario externas
+            consultan periódicamente la información
+            publicada por el club. No podemos garantizar
+            que los cambios de última hora aparezcan
+            inmediatamente en tu dispositivo.
+          </p>
+
+          <p
+            class="mt-3 text-sm leading-6 text-on-surface-variant"
+          >
+            Antes de desplazarte a un partido,
+            consulta siempre la programación disponible
+            en el
+
+            <a
+              href="/calendario"
+              class="font-semibold text-primary hover:underline"
+            >
+              calendario oficial de nuestra web.
+            </a>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================== -->
+    <!-- COLORES DE LOS PARTIDOS                        -->
+    <!-- ============================================== -->
+
+    <section
+      class="mx-auto mt-8 max-w-4xl"
+      aria-labelledby="titulo-colores"
+    >
+      <div
+        class="rounded-2xl border border-outline-variant bg-surface-container-low p-5 sm:p-6"
+      >
+        <h3
+          id="titulo-colores"
+          class="text-lg font-semibold text-on-surface"
+        >
+          Identificación de los partidos
+        </h3>
+
+        <p
+          class="mt-2 text-sm leading-6 text-on-surface-variant"
+        >
+          El calendario proporciona automáticamente
+          información para distinguir los partidos en
+          casa y fuera.
+        </p>
+
+        <div
+          class="mt-5 grid gap-3 sm:grid-cols-2"
+        >
+          <div
+            class="flex items-center gap-3 rounded-xl border border-outline-variant p-4"
+          >
+            <span
+              class="h-4 w-4 shrink-0 rounded-full bg-[#1e90ff]"
+              aria-hidden="true"
+            ></span>
+
+            <span
+              class="text-sm font-medium text-on-surface"
+            >
+              Partidos en casa
+            </span>
+          </div>
+
+          <div
+            class="flex items-center gap-3 rounded-xl border border-outline-variant p-4"
+          >
+            <span
+              class="h-4 w-4 shrink-0 rounded-full bg-[#ffd700]"
+              aria-hidden="true"
+            ></span>
+
+            <span
+              class="text-sm font-medium text-on-surface"
+            >
+              Partidos fuera
+            </span>
+          </div>
+        </div>
+
+        <p
+          class="mt-4 text-xs leading-6 text-on-surface-variant"
+        >
+          La visualización de estos colores depende
+          de la aplicación utilizada. Google Calendar
+          puede aplicar un único color a todos los
+          partidos de una misma suscripción.
+        </p>
+      </div>
+    </section>
+
+    <!-- ============================================== -->
+    <!-- PREGUNTAS FRECUENTES                          -->
+    <!-- ============================================== -->
+
+    <section
+      id="preguntas-frecuentes"
+      class="mt-12 scroll-mt-24 md:mt-16"
+      aria-labelledby="titulo-preguntas"
+    >
+      <div class="mx-auto max-w-2xl text-center">
+        <h2
+          id="titulo-preguntas"
+          class="text-2xl font-bold text-on-tertiary-fixed md:text-3xl"
+        >
+          Preguntas frecuentes
+        </h2>
+
+        <p
+          class="mt-3 text-sm leading-6 text-on-surface-variant sm:text-base"
+        >
+          Resuelve tus dudas sobre el funcionamiento,
+          la actualización y la gestión de las
+          suscripciones.
+        </p>
+      </div>
+
+      <div
+        class="mx-auto mt-7 max-w-4xl space-y-2"
+      >
+        {
+          preguntasFrecuentes.map(
+            (pregunta) => (
+              <details
+                class="grupo-desplegable overflow-hidden rounded-xl border border-outline-variant bg-surface-container-low"
+              >
+                <summary
+                  class="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 sm:px-5"
+                >
+                  <span
+                    class="text-sm font-semibold leading-6 text-on-surface"
+                  >
+                    {pregunta.pregunta}
+                  </span>
+
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="19"
+                    height="19"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="indicador-desplegable shrink-0 text-on-surface-variant"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </summary>
+
+                <div class="px-4 pb-5 sm:px-5">
+                  <p
+                    class="text-sm leading-7 text-on-surface-variant"
+                  >
+                    {pregunta.respuesta}
+                  </p>
+                </div>
+              </details>
+            )
+          )
+        }
+      </div>
+    </section>
+
+    <!-- ============================================== -->
+    <!-- PRIVACIDAD                                    -->
+    <!-- ============================================== -->
+
+    <section
+      id="privacidad"
+      class="mx-auto mt-12 max-w-4xl scroll-mt-24"
+      aria-labelledby="titulo-privacidad"
+    >
+      <div
+        class="rounded-2xl border border-outline-variant bg-surface-container-low p-5 sm:p-6"
+      >
+        <h2
+          id="titulo-privacidad"
+          class="text-lg font-semibold text-on-surface"
+        >
+          Privacidad y acceso a tu calendario
+        </h2>
+
+        <p
+          class="mt-3 text-sm leading-7 text-on-surface-variant"
+        >
+          La suscripción funciona mediante un enlace
+          público en formato iCalendar (ICS).
+          Nuestra web no necesita acceder a tu cuenta
+          personal de calendario ni solicitar permisos
+          para consultar, modificar o eliminar tus
+          eventos privados.
+        </p>
+
+        <p
+          class="mt-3 text-sm leading-7 text-on-surface-variant"
+        >
+          Es tu aplicación de calendario la que consulta
+          periódicamente el enlace generado.
+          Los equipos seleccionados se incluyen en
+          dicho enlace para proporcionar únicamente
+          los partidos correspondientes.
+        </p>
+
+        <p
+          class="mt-3 text-sm leading-7 text-on-surface-variant"
+        >
+          Las solicitudes técnicas al calendario
+          pueden quedar registradas en los sistemas
+          de alojamiento y diagnóstico de nuestra web,
+          como parte de su funcionamiento habitual.
+        </p>
+      </div>
+    </section>
+
+    <!-- ============================================== -->
+    <!-- LLAMADA A LA ACCIÓN                           -->
+    <!-- ============================================== -->
+
+    <section
+      class="mt-12 overflow-hidden rounded-3xl bg-[#032a55] px-5 py-9 text-center text-white md:mt-16 md:px-8 md:py-12"
+    >
+      <h2
+        class="text-2xl font-bold md:text-3xl"
+      >
+        No te pierdas ningún partido
+      </h2>
+
+      <p
+        class="mx-auto mt-3 max-w-xl text-sm leading-7 text-white/75 sm:text-base"
+      >
+        Elige los equipos que quieres seguir
+        y añade sus partidos a tu calendario personal.
+      </p>
+
+      <a
+        href="/calendario#suscripcion-calendario"
+        class="mt-6 inline-flex items-center justify-center gap-2 rounded-xl bg-[#ffc801] px-6 py-3 text-sm font-semibold text-[#032a55] transition-colors hover:bg-[#ffda45]"
+      >
+        Configurar mi calendario
+
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M5 12h14" />
+
+          <path d="m12 5 7 7-7 7" />
+        </svg>
+      </a>
+    </section>
+  </main>
+
+  <Patrocinadores />
+</Layout>
+
+<style>
+  summary {
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .indicador-desplegable {
+    transition: transform 180ms ease;
+  }
+
+  .grupo-desplegable[open]
+    > summary
+    .indicador-desplegable {
+    transform: rotate(180deg);
+  }
+
+  summary:focus-visible {
+    outline: 2px solid #0b87ca;
+    outline-offset: -3px;
+    border-radius: 0.75rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .indicador-desplegable {
+      transition: none;
+    }
+  }
+</style>

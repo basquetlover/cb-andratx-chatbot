@@ -370,18 +370,22 @@ function obtenerUid(
 function obtenerTitulo(
   partido: PartidoCombinado,
 ): string {
-  const titulo = [
-    partido.local.nombre,
-    partido.visitante.nombre,
-  ].join(" – ");
+  const indicador =
+    partido.esEnCasa === true
+      ? "🔵 "
+      : partido.esEnCasa === false
+        ? "🟡 "
+        : "";
 
-  if (
+  const estado =
     partido.estadoPortada === "aplazado"
-  ) {
-    return `[APLAZADO] ${titulo}`;
-  }
+      ? "[APLAZADO] "
+      : "";
 
-  return titulo;
+  return (
+    `${indicador}${estado}` +
+    `${partido.local.nombre} – ${partido.visitante.nombre}`
+  );
 }
 
 function obtenerUbicacion(
