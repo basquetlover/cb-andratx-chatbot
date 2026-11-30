@@ -23,9 +23,17 @@ const NOMBRE_CALENDARIO =
   "C.B. Andratx · Partidos";
 
 // Duración orientativa de cada partido.
-// No corresponde a una hora oficial de finalización.
 
 const DURACION_PARTIDO_MINUTOS = 90;
+
+// Colores de los partidos.
+// Nombres CSS compatibles con RFC 7986.
+
+const COLOR_PARTIDO_LOCAL = "dodgerblue";
+
+const COLOR_PARTIDO_VISITANTE = "gold";
+
+const COLOR_PARTIDO_DESCONOCIDO = "gray";
 
 const CODIFICADOR = new TextEncoder();
 
@@ -218,8 +226,7 @@ function obtenerFechaSiguiente(
  * Obtiene la diferencia entre la hora de Madrid
  * y la hora UTC para una fecha determinada.
  *
- * Tiene en cuenta automáticamente los cambios
- * de horario de invierno y verano.
+ * Tiene en cuenta los cambios de horario.
  */
 function obtenerDesfaseMadrid(
   fecha: Date,
@@ -262,9 +269,7 @@ function obtenerDesfaseMadrid(
 }
 
 /**
- * Convierte una fecha y hora locales de Mallorca
- * en una fecha UTC.
- *
+ * Convierte la hora local del partido a UTC.
  * No depende de la zona horaria del servidor.
  */
 function convertirMadridAUtc(
@@ -336,8 +341,7 @@ function convertirMadridAUtc(
   }
 
   // Si una hora se repite durante el cambio
-  // de horario de invierno, utilizamos
-  // la primera de las dos posibilidades.
+  // de horario, utilizamos la primera.
 
   return candidatos[0]!;
 }
@@ -357,11 +361,8 @@ function sumarMinutos(
 // ======================================================
 
 /**
- * El UID debe mantenerse aunque se modifique
+ * El UID permanece igual aunque se modifique
  * la fecha, la hora o la instalación.
- *
- * También debe coincidir entre diferentes
- * tipos de suscripción.
  */
 function obtenerUid(
   partido: PartidoCombinado,
@@ -411,6 +412,31 @@ function obtenerUbicacion(
   ].join(", ");
 
   return ubicacion || null;
+}
+
+// ======================================================
+// COLOR DEL PARTIDO
+// ======================================================
+
+/**
+ * Determina automáticamente el color del evento
+ * utilizando la ubicación efectiva del partido.
+ *
+ * Se tienen en cuenta las correcciones realizadas
+ * desde el panel del club.
+ */
+function obtenerColorPartido(
+  partido: PartidoCombinado,
+): string {
+  if (partido.esEnCasa === true) {
+    return COLOR_PARTIDO_LOCAL;
+  }
+
+  if (partido.esEnCasa === false) {
+    return COLOR_PARTIDO_VISITANTE;
+  }
+
+  return COLOR_PARTIDO_DESCONOCIDO;
 }
 
 // ======================================================
@@ -578,6 +604,11 @@ function generarEvento(
       duracionMinutos,
     );
 
+  const color =
+    obtenerColorPartido(
+      partido,
+    );
+
   const lineas: string[] = [
     "BEGIN:VEVENT",
 
@@ -683,9 +714,6 @@ function generarEvento(
   // DISPONIBILIDAD Y PRIVACIDAD
   // --------------------------------------------------
 
-  // Los partidos no bloquean la disponibilidad
-  // del usuario en su calendario personal.
-
   lineas.push(
     "TRANSP:TRANSPARENT",
 
@@ -703,6 +731,23 @@ function generarEvento(
       )}`,
     );
   }
+
+  // --------------------------------------------------
+  // COLOR DEL EVENTO
+  // --------------------------------------------------
+
+  /*
+   * Azul: partido en casa.
+   * Amarillo: partido fuera.
+   * Gris: ubicación sin determinar.
+   *
+   * Cada aplicación de calendario decide
+   * si admite esta propiedad.
+   */
+
+  lineas.push(
+    `COLOR:${color}`,
+  );
 
   // --------------------------------------------------
   // ENLACE OFICIAL
@@ -799,8 +844,6 @@ export function generarCalendarioIcs(
     `X-WR-TIMEZONE:${ZONA_HORARIA}`,
 
     `URL:${URL_CALENDARIO}`,
-
-    `SOURCE:${URL_WEB}/api/calendario/partidos.ics`,
 
     "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
 
