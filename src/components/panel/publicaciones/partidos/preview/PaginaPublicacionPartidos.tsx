@@ -18,109 +18,92 @@ import type {
 
 interface Propiedades {
   titulo: string;
-
   idioma: IdiomaPublicacionPartidos;
-
   partidos: PartidoPublicacion[];
-
   fondo: string | null;
 
-  // Compatibilidad temporal con la previsualización.
-
   partidosPorImagen?: number;
-
   paginaActual?: number;
-
   totalPaginas?: number;
 }
 
 interface PropiedadesIcono {
   tamano?: number;
-
   color?: string;
 }
 
 // ======================================================
-// DIMENSIONES DEL DISEÑO
+// DIMENSIONES GENERALES
 // ======================================================
 
 export const ANCHO_PUBLICACION = 1080;
 
-const ALTO_CABECERA = 310;
+const ALTO_CABECERA = 274;
+const ALTO_PIE = 132;
 
-const ALTO_PIE = 150;
+const ALTO_PARTIDO = 122;
+const SEPARACION_PARTIDOS = 10;
 
-const ALTO_PARTIDO = 136;
+const MARGEN_HORIZONTAL = 16;
+const MARGEN_SUPERIOR_PARTIDOS = 10;
+const MARGEN_INFERIOR_PARTIDOS = 24;
 
-const SEPARACION_PARTIDOS = 12;
+const ALTO_CONTENIDO_VACIO = 180;
 
-const MARGEN_HORIZONTAL = 32;
+const ANCHO_CATEGORIA = 188;
+const ANCHO_INFORMACION = 360;
 
-const MARGEN_SUPERIOR_PARTIDOS = 12;
-
-const MARGEN_INFERIOR_PARTIDOS = 20;
-
-const ALTO_CONTENIDO_VACIO = 160;
+const TAMANO_ESCUDOS = 78;
 
 // ======================================================
 // RECURSOS GRÁFICOS
 // ======================================================
 
-const RUTA_IMAGENES =
-  "/img/partidosSemana";
+const RUTA_IMAGENES = "/img/partidosSemana";
 
 const IMAGENES = {
-  fondo:
-    `${RUTA_IMAGENES}/fondo.png`,
+  fondo: `${RUTA_IMAGENES}/fondo.png`,
 
-  cabecera:
-    `${RUTA_IMAGENES}/cabecera.png`,
+  cabecera: `${RUTA_IMAGENES}/cabecera.png`,
 
-  pie:
-    `${RUTA_IMAGENES}/pie.png`,
+  cancelado: `${RUTA_IMAGENES}/cancelado.png`,
 
-  pintadaAmarilla:
-    `${RUTA_IMAGENES}/pintada-amarilla.png`,
+  modificado: `${RUTA_IMAGENES}/modificado.png`,
 
-  cancelado:
-    `${RUTA_IMAGENES}/cancelado.png`,
+  aplazado: `${RUTA_IMAGENES}/aplazado.png`,
 
-  modificado:
-    `${RUTA_IMAGENES}/modificado.png`,
-
-  aplazado:
-    `${RUTA_IMAGENES}/aplazado.png`,
-
-  escudoClub:
-    "/favicon.svg",
+  escudoClub: "/favicon.svg",
 } as const;
 
+const ENDPOINT_ESCUDO =
+  "/api/panel/publicaciones/partidos/escudo-fbib";
+
 // ======================================================
-// COLORES CORPORATIVOS
+// COLORES
 // ======================================================
 
 const COLORES = {
   azulOscuro: "#032a55",
 
-  azulFondo: "#063b83",
+  azulTexto: "#0f2953",
 
-  azulPrincipal: "#0b87ca",
+  azulFondo: "#0d2f96",
 
   amarillo: "#ffc801",
 
-  amarilloClaro: "#ffdb28",
+  amarilloClaro: "#ffdb45",
 
   blanco: "#ffffff",
 
-  grisClaro: "#e1e4e7",
+  grisTexto: "#405066",
 
-  grisTexto: "#556477",
+  grisClaro: "#e4e8ef",
 
-  rojo: "#d91e2d",
+  rojo: "#cf172b",
 
-  naranja: "#d46b00",
+  naranja: "#cf6500",
 
-  azulAplazado: "#0b87ca",
+  azulAplazado: "#0b79c8",
 } as const;
 
 // ======================================================
@@ -129,10 +112,13 @@ const COLORES = {
 
 const TIPOGRAFIAS = {
   titular:
+    'Impact, "Barlow Condensed", "Arial Narrow", sans-serif',
+
+  categoria:
     '"Barlow Condensed", Impact, "Arial Narrow", sans-serif',
 
   principal:
-    '"Barlow Condensed", "Arial Narrow", Arial, sans-serif',
+    '"Montserrat", Arial, Helvetica, sans-serif',
 
   secundaria:
     'Arial, Helvetica, sans-serif',
@@ -165,11 +151,19 @@ const TEXTOS = {
 
     mensajePie: "Us hi esperam!",
 
-    informacionWeb:
-      "Tota la informació a",
+    informacionWeb: "Tota la informació a",
 
-    sinPartidos:
-      "No hi ha partits per mostrar",
+    sinPartidos: "No hi ha partits per mostrar",
+
+    dias: [
+      "DG",
+      "DL",
+      "DT",
+      "DC",
+      "DJ",
+      "DV",
+      "DS",
+    ],
   },
 
   es: {
@@ -191,46 +185,44 @@ const TEXTOS = {
 
     mensajePie: "¡Os esperamos!",
 
-    informacionWeb:
-      "Toda la información en",
+    informacionWeb: "Toda la información en",
 
-    sinPartidos:
-      "No hay partidos para mostrar",
+    sinPartidos: "No hay partidos para mostrar",
+
+    dias: [
+      "DOM",
+      "LUN",
+      "MAR",
+      "MIÉ",
+      "JUE",
+      "VIE",
+      "SÁB",
+    ],
   },
 } as const;
 
 // ======================================================
-// CALCULAR ALTURA TOTAL
+// CALCULAR ALTURA DE LA PUBLICACIÓN
 // ======================================================
 
 export function calcularAlturaPublicacion(
   cantidadPartidos: number,
 ): number {
-  const cantidad = Math.max(
-    0,
-    Math.floor(cantidadPartidos),
-  );
+  const cantidad = Number.isFinite(cantidadPartidos)
+    ? Math.max(0, Math.floor(cantidadPartidos))
+    : 0;
 
   const altoContenido =
     cantidad > 0
-      ? (
-          cantidad * ALTO_PARTIDO
-        ) +
-        (
-          Math.max(0, cantidad - 1) *
-          SEPARACION_PARTIDOS
-        )
+      ? cantidad * ALTO_PARTIDO +
+        (cantidad - 1) * SEPARACION_PARTIDOS
       : ALTO_CONTENIDO_VACIO;
 
   return (
     ALTO_CABECERA +
-
     MARGEN_SUPERIOR_PARTIDOS +
-
     altoContenido +
-
     MARGEN_INFERIOR_PARTIDOS +
-
     ALTO_PIE
   );
 }
@@ -247,37 +239,37 @@ function normalizarTexto(
     .replace(/\s+/g, " ");
 }
 
+function compararTexto(
+  valor: string | null | undefined,
+): string {
+  return normalizarTexto(valor)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
 function estiloTextoLimitado(
   lineas: number,
 ): CSSProperties {
   return {
     display: "-webkit-box",
-
     WebkitBoxOrient: "vertical",
-
     WebkitLineClamp: lineas,
-
     overflow: "hidden",
-
     overflowWrap: "anywhere",
   };
 }
 
 function calcularTamanoTexto(
   texto: string,
-
   tamanoInicial: number,
-
   tamanoMinimo: number,
-
   longitudReferencia: number,
 ): number {
   const longitud =
     normalizarTexto(texto).length;
 
-  if (
-    longitud <= longitudReferencia
-  ) {
+  if (longitud <= longitudReferencia) {
     return tamanoInicial;
   }
 
@@ -286,24 +278,57 @@ function calcularTamanoTexto(
 
     Math.round(
       tamanoInicial *
-        (
-          longitudReferencia /
-          longitud
-        ),
+      Math.sqrt(longitudReferencia / longitud),
     ),
   );
 }
 
 // ======================================================
-// FORMATEAR FECHA
+// TRADUCIR CATEGORÍAS
+// ======================================================
+
+function traducirCategoria(
+  valor: string,
+  idioma: IdiomaPublicacionPartidos,
+): string {
+  if (idioma === "es") {
+    return valor
+      .replace(/\bFemení\b/gi, "Femenino")
+      .replace(/\bMasculí\b/gi, "Masculino")
+      .replace(/\bMixt\b/gi, "Mixto")
+      .replace(/\bIniciació\b/gi, "Iniciación")
+      .replace(/\bCadet\b/gi, "Cadete")
+      .replace(/\bJúnior\b/gi, "Júnior")
+      .replace(/\bSènior\b/gi, "Sénior")
+      .replace(/\bVeterans\b/gi, "Veteranos")
+      .replace(/\bNivell\b/gi, "Nivel");
+  }
+
+  return valor
+    .replace(/\bFemenino\b/gi, "Femení")
+    .replace(/\bFemenina\b/gi, "Femení")
+    .replace(/\bMasculino\b/gi, "Masculí")
+    .replace(/\bMasculina\b/gi, "Masculí")
+    .replace(/\bMixto\b/gi, "Mixt")
+    .replace(/\bIniciación\b/gi, "Iniciació")
+    .replace(/\bCadete\b/gi, "Cadet")
+    .replace(/\bSénior\b/gi, "Sènior")
+    .replace(/\bVeteranos\b/gi, "Veterans")
+    .replace(/\bNivel\b/gi, "Nivell");
+}
+
+// ======================================================
+// FORMATEAR FECHA Y HORA
 // ======================================================
 
 function formatearFecha(
   fecha: string | null,
-
   idioma: IdiomaPublicacionPartidos,
 ): string {
-  if (!fecha) {
+  if (
+    !fecha ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(fecha)
+  ) {
     return TEXTOS[idioma].fechaPendiente;
   }
 
@@ -316,29 +341,15 @@ function formatearFecha(
   }
 
   const diaSemana =
-    new Intl.DateTimeFormat(
-      idioma === "ca"
-        ? "ca-ES"
-        : "es-ES",
+    TEXTOS[idioma].dias[valor.getUTCDay()];
 
-      {
-        weekday: "short",
+  const [anyo, mes, dia] = fecha.split("-");
 
-        timeZone: "Europe/Madrid",
-      },
-    )
-      .format(valor)
-      .replace(/\.$/, "");
-
-  const [, mes, dia] =
-    fecha.split("-");
-
-  return `${diaSemana} ${dia}/${mes}`;
+  return `${diaSemana} ${dia}/${mes}/${anyo}`;
 }
 
 function formatearHora(
   hora: string | null,
-
   idioma: IdiomaPublicacionPartidos,
 ): string {
   return hora
@@ -347,62 +358,115 @@ function formatearHora(
 }
 
 // ======================================================
-// OBTENER CATEGORÍA
+// CATEGORÍA, NIVEL Y GRUPO
 // ======================================================
 
 function obtenerCategoria(
   partido: PartidoPublicacion,
+  idioma: IdiomaPublicacionPartidos,
 ): string {
-  return (
-    normalizarTexto(partido.categoria) ||
+  const categoria =
+    normalizarTexto(partido.categoria);
 
-    normalizarTexto(partido.nombreEquipo) ||
+  const nombreEquipo =
+    normalizarTexto(partido.nombreEquipo);
 
-    "—"
+  const categoriaEsCompeticion =
+    /\b(lliga|liga|copa|competicio|competicion)\b/i
+      .test(compararTexto(categoria));
+
+  let resultado = categoria;
+
+  /*
+   * Compatibilidad con proyectos antiguos
+   * que todavía tienen guardada la competición
+   * en el campo categoría.
+   */
+
+  if (!resultado || categoriaEsCompeticion) {
+    const coincidencia = nombreEquipo.match(
+      /(?:iniciació|iniciación|escoleta|premini|mini|infantil|cadete|cadet|júnior|junior|sènior|sénior|senior|\+40)(?:\s+(?:femení|femenino|femenina|masculí|masculino|masculina|fem\.?|masc\.?|mixt|mixto))?(?:\s+[A-Z]\b)?/i,
+    );
+
+    resultado =
+      coincidencia?.[0] ||
+      categoria ||
+      nombreEquipo ||
+      "—";
+  }
+
+  return traducirCategoria(
+    resultado,
+    idioma,
   );
 }
 
 function obtenerNivel(
   partido: PartidoPublicacion,
+  idioma: IdiomaPublicacionPartidos,
 ): string {
   const nivel =
     normalizarTexto(partido.nivel);
 
+  if (!nivel) {
+    return "";
+  }
+
+  if (/^[A-Z]$/i.test(nivel)) {
+    return idioma === "ca"
+      ? `Nivell ${nivel.toUpperCase()}`
+      : `Nivel ${nivel.toUpperCase()}`;
+  }
+
+  return traducirCategoria(
+    nivel,
+    idioma,
+  );
+}
+
+function obtenerGrupo(
+  partido: PartidoPublicacion,
+  idioma: IdiomaPublicacionPartidos,
+): string {
   const grupo =
     normalizarTexto(partido.grupo);
 
-  if (nivel && grupo) {
-    if (
-      nivel.toLowerCase() ===
-      grupo.toLowerCase()
-    ) {
-      return nivel;
-    }
-
-    return `${nivel} · ${grupo}`;
+  if (!grupo) {
+    return "";
   }
 
-  return nivel || grupo;
+  const coincidencia = grupo.match(
+    /^(?:g\.?|grup|grupo)\s*([a-z0-9]+)$/i,
+  );
+
+  if (coincidencia) {
+    return idioma === "ca"
+      ? `Grup ${coincidencia[1].toUpperCase()}`
+      : `Grupo ${coincidencia[1].toUpperCase()}`;
+  }
+
+  if (/^[A-Z0-9]+$/i.test(grupo)) {
+    return idioma === "ca"
+      ? `Grup ${grupo}`
+      : `Grupo ${grupo}`;
+  }
+
+  return grupo;
 }
 
 // ======================================================
-// OBTENER INSTALACIÓN Y DIRECCIÓN
+// INSTALACIÓN Y DIRECCIÓN
 // ======================================================
 
 function obtenerInstalacion(
   partido: PartidoPublicacion,
-
   idioma: IdiomaPublicacionPartidos,
 ): string {
   return (
     normalizarTexto(partido.pabellon) ||
-
     normalizarTexto(partido.campo) ||
-
     normalizarTexto(partido.localidad) ||
-
     normalizarTexto(partido.municipio) ||
-
     TEXTOS[idioma].ubicacionPendiente
   );
 }
@@ -413,51 +477,68 @@ function obtenerDireccion(
   const direccion =
     normalizarTexto(partido.direccion);
 
-  const localidad =
-    normalizarTexto(partido.localidad) ||
-    normalizarTexto(partido.municipio);
-
   const codigoPostal =
     normalizarTexto(partido.codigoPostal);
 
-  const localidadCompleta = [
-    codigoPostal,
+  const localidadOriginal =
+    normalizarTexto(partido.localidad) ||
+    normalizarTexto(partido.municipio);
 
-    localidad,
+  const localidad =
+    localidadOriginal
+      .replace(/^\d{5}\s*/, "")
+      .trim();
+
+  const instalacion = compararTexto(
+    partido.pabellon || partido.campo,
+  );
+
+  const partes: string[] = [];
+
+  if (
+    direccion &&
+    !instalacion.includes(compararTexto(direccion))
+  ) {
+    partes.push(direccion);
+  }
+
+  const direccionNormalizada =
+    compararTexto(direccion);
+
+  const incluirCodigoPostal =
+    codigoPostal &&
+    !direccionNormalizada.includes(codigoPostal);
+
+  const incluirLocalidad =
+    localidad &&
+    !direccionNormalizada.includes(
+      compararTexto(localidad),
+    ) &&
+    !instalacion.includes(
+      compararTexto(localidad),
+    );
+
+  const localidadCompleta = [
+    incluirCodigoPostal ? codigoPostal : "",
+
+    incluirLocalidad ? localidad : "",
   ]
     .filter(Boolean)
     .join(" ");
 
-  const instalacion =
-    normalizarTexto(
-      partido.pabellon ||
-      partido.campo,
-    ).toLowerCase();
+  if (localidadCompleta) {
+    partes.push(localidadCompleta);
+  }
 
-  return [
-    direccion,
-
-    localidadCompleta,
-  ]
-    .filter((elemento) => {
-      if (!elemento) {
-        return false;
-      }
-
-      return !instalacion.includes(
-        elemento.toLowerCase(),
-      );
-    })
-    .join(", ");
+  return partes.join(", ");
 }
 
 // ======================================================
-// CONTROL DE CAMPOS MODIFICADOS
+// CAMPOS MODIFICADOS
 // ======================================================
 
 function campoModificado(
   partido: PartidoPublicacion,
-
   ...campos: CampoModificadoPartido[]
 ): boolean {
   if (
@@ -469,25 +550,121 @@ function campoModificado(
 
   return campos.some(
     (campo) =>
-      partido.camposModificados?.includes(
-        campo,
-      ) ?? false,
+      partido.camposModificados?.includes(campo) ??
+      false,
   );
 }
 
 function colorCampo(
   partido: PartidoPublicacion,
-
   colorPredeterminado: string,
-
   ...campos: CampoModificadoPartido[]
 ): string {
-  return campoModificado(
-    partido,
-    ...campos,
-  )
+  return campoModificado(partido, ...campos)
     ? COLORES.naranja
     : colorPredeterminado;
+}
+
+// ======================================================
+// NORMALIZAR ESCUDOS
+// ======================================================
+
+function crearUrlEscudoFbib(
+  rivalFbibId: string | null | undefined,
+): string | null {
+  const identificador =
+    normalizarTexto(rivalFbibId);
+
+  if (
+    !identificador ||
+    !/^[A-Za-z0-9_-]+$/.test(identificador)
+  ) {
+    return null;
+  }
+
+  return (
+    `${ENDPOINT_ESCUDO}?` +
+    new URLSearchParams({
+      equipoFbibId: identificador,
+    }).toString()
+  );
+}
+
+function normalizarUrlEscudo(
+  valor: string | null | undefined,
+): string | null {
+  const url = normalizarTexto(valor);
+
+  if (!url) {
+    return null;
+  }
+
+  /*
+   * Compatibilidad con URLs guardadas
+   * antes de corregir el endpoint.
+   */
+
+  if (url.includes(ENDPOINT_ESCUDO)) {
+    try {
+      const analizada = new URL(
+        url,
+        "https://cbandratx.es",
+      );
+
+      const identificador =
+        analizada.searchParams.get("equipoFbibId") ||
+        analizada.searchParams.get("idEquipo");
+
+      return crearUrlEscudoFbib(identificador);
+    } catch {
+      return null;
+    }
+  }
+
+  if (url.startsWith("http://")) {
+    return url.replace(
+      /^http:\/\//,
+      "https://",
+    );
+  }
+
+  if (
+    url.startsWith("https://") ||
+    url.startsWith("data:image/") ||
+    (url.startsWith("/") && !url.startsWith("//"))
+  ) {
+    return url;
+  }
+
+  return null;
+}
+
+function obtenerEscudosRival(
+  partido: PartidoPublicacion,
+): string[] {
+  const escudoAlternativo =
+    partido.local === false
+      ? partido.escudoEquipoLocal
+      : partido.escudoEquipoVisitante;
+
+  const candidatos = [
+    normalizarUrlEscudo(
+      partido.logoRival,
+    ),
+
+    normalizarUrlEscudo(
+      escudoAlternativo,
+    ),
+
+    crearUrlEscudoFbib(
+      partido.rivalFbibId,
+    ),
+  ].filter(
+    (url): url is string =>
+      Boolean(url),
+  );
+
+  return [...new Set(candidatos)];
 }
 
 // ======================================================
@@ -496,15 +673,11 @@ function colorCampo(
 
 function CapaImagen({
   src,
-
   estilo,
-
   alt = "",
 }: {
   src: string;
-
   estilo?: CSSProperties;
-
   alt?: string;
 }) {
   const [error, setError] =
@@ -518,18 +691,13 @@ function CapaImagen({
     <img
       src={src}
       alt={alt}
-      crossOrigin="anonymous"
       draggable={false}
-      onError={() =>
-        setError(true)
-      }
+      loading="eager"
+      onError={() => setError(true)}
       style={{
         display: "block",
-
         pointerEvents: "none",
-
         userSelect: "none",
-
         ...estilo,
       }}
     />
@@ -537,32 +705,43 @@ function CapaImagen({
 }
 
 // ======================================================
-// ICONOS DEL DISEÑO
+// ICONOS
 // ======================================================
 
-function IconoCalendario({
+function IconoBase({
   tamano = 20,
-
   color = COLORES.azulOscuro,
-}: PropiedadesIcono) {
+  children,
+}: PropiedadesIcono & {
+  children: ReactNode;
+}) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 24 24"
       fill="none"
       stroke={color}
-      strokeWidth="2.2"
+      strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
       style={{
         width: tamano,
-
         height: tamano,
-
         flexShrink: 0,
+        display: "block",
       }}
     >
+      {children}
+    </svg>
+  );
+}
+
+function IconoCalendario(
+  propiedades: PropiedadesIcono,
+) {
+  return (
+    <IconoBase {...propiedades}>
       <rect
         x="3"
         y="5"
@@ -572,114 +751,46 @@ function IconoCalendario({
       />
 
       <path d="M16 3v4M8 3v4M3 10h18" />
-    </svg>
+
+      <path d="M8 14h2M14 14h2" />
+    </IconoBase>
   );
 }
 
-function IconoReloj({
-  tamano = 20,
-
-  color = COLORES.azulOscuro,
-}: PropiedadesIcono) {
+function IconoReloj(
+  propiedades: PropiedadesIcono,
+) {
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      style={{
-        width: tamano,
-
-        height: tamano,
-
-        flexShrink: 0,
-      }}
-    >
-      <circle
-        cx="12"
-        cy="12"
-        r="9"
-      />
+    <IconoBase {...propiedades}>
+      <circle cx="12" cy="12" r="9" />
 
       <path d="M12 7v5l3 2" />
-    </svg>
+    </IconoBase>
   );
 }
 
-function IconoUbicacion({
-  tamano = 20,
-
-  color = COLORES.azulOscuro,
-}: PropiedadesIcono) {
+function IconoUbicacion(
+  propiedades: PropiedadesIcono,
+) {
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      style={{
-        width: tamano,
-
-        height: tamano,
-
-        flexShrink: 0,
-      }}
-    >
+    <IconoBase {...propiedades}>
       <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
 
-      <circle
-        cx="12"
-        cy="10"
-        r="2.5"
-      />
-    </svg>
-  );
-}
-
-function IconoCamiseta({
-  tamano = 20,
-
-  color = COLORES.azulOscuro,
-}: PropiedadesIcono) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      style={{
-        width: tamano,
-
-        height: tamano,
-
-        flexShrink: 0,
-      }}
-    >
-      <path d="m8 3-5 3-2 6 5 2v7h12v-7l5-2-2-6-5-3a4 4 0 0 1-8 0Z" />
-    </svg>
+      <circle cx="12" cy="10" r="2.5" />
+    </IconoBase>
   );
 }
 
 // ======================================================
-// CAPA 1 — FONDO GENERAL
+// FONDO GENERAL
 // ======================================================
 
 function FondoPublicacion({
   fondo,
+  altura,
 }: {
   fondo: string | null;
+  altura: number;
 }) {
   const imagenFondo =
     fondo &&
@@ -687,329 +798,122 @@ function FondoPublicacion({
       ? fondo
       : IMAGENES.fondo;
 
+  /*
+   * El fondo original tiene aproximadamente
+   * una proporción de 935 × 1683.
+   *
+   * En publicaciones largas utilizamos
+   * bloques invertidos verticalmente para
+   * reducir los cortes de la textura.
+   */
+
+  const altoBloque = 1944;
+
+  const cantidadBloques = Math.max(
+    1,
+    Math.ceil(altura / altoBloque),
+  );
+
   return (
     <div
       aria-hidden="true"
       style={{
         position: "absolute",
-
         inset: 0,
-
         zIndex: 0,
-
-        backgroundColor:
-          COLORES.azulFondo,
-
-        /*
-         * La textura se repite verticalmente
-         * para evitar deformarla cuando
-         * aumenta la cantidad de partidos.
-         */
-
-        backgroundImage:
-          `url("${imagenFondo}")`,
-
-        backgroundPosition:
-          "center top",
-
-        backgroundSize:
-          `${ANCHO_PUBLICACION}px auto`,
-
-        backgroundRepeat:
-          "repeat-y",
+        overflow: "hidden",
+        backgroundColor: COLORES.azulFondo,
       }}
-    />
+    >
+      {Array.from({
+        length: cantidadBloques,
+      }).map((_, indice) => (
+        <div
+          key={indice}
+          style={{
+            position: "absolute",
+
+            top: indice * altoBloque,
+
+            left: 0,
+
+            width: ANCHO_PUBLICACION,
+
+            height: altoBloque,
+
+            backgroundImage:
+              `url("${imagenFondo}")`,
+
+            backgroundSize:
+              "100% 100%",
+
+            backgroundPosition:
+              "center",
+
+            backgroundRepeat:
+              "no-repeat",
+
+            transform:
+              indice % 2 === 1
+                ? "scaleY(-1)"
+                : "none",
+          }}
+        />
+      ))}
+
+      <div
+        style={{
+          position: "absolute",
+
+          inset: 0,
+
+          background:
+            "linear-gradient(180deg, rgba(2,18,70,0.03) 0%, rgba(2,18,70,0.1) 50%, rgba(2,18,70,0.18) 100%)",
+        }}
+      />
+    </div>
   );
 }
 
 // ======================================================
-// CAPAS 2, 3, 4 Y 5 — CABECERA
+// CABECERA
 // ======================================================
 
-function CabeceraPublicacion({
-  titulo,
-
-  idioma,
-}: {
-  titulo: string;
-
-  idioma: IdiomaPublicacionPartidos;
-}) {
-  const textos =
-    TEXTOS[idioma];
-
-  const tituloNormalizado =
-    titulo.trim().toUpperCase();
-
-  const esTituloPredeterminado =
-    !tituloNormalizado ||
-
-    tituloNormalizado ===
-      "PARTIDOS DE LA SEMANA" ||
-
-    tituloNormalizado ===
-      "PARTITS DE LA SETMANA";
-
-  const lineaPrincipal =
-    esTituloPredeterminado
-      ? textos.tituloPrincipal
-      : tituloNormalizado;
-
-  const lineaSecundaria =
-    esTituloPredeterminado
-      ? textos.tituloSecundario
-      : "";
-
+function CabeceraPublicacion({ titulo, idioma }: { titulo: string; idioma: IdiomaPublicacionPartidos }) {
+  const textos = TEXTOS[idioma];
+  const personalizado = normalizarTexto(titulo).toUpperCase();
+  const normal = !personalizado || ["PARTIDOS DE LA SEMANA", "PARTITS DE LA SETMANA"].includes(personalizado);
   return (
-    <header
-      style={{
-        position: "relative",
-
-        width: ANCHO_PUBLICACION,
-
-        height: ALTO_CABECERA,
-
-        overflow: "hidden",
-
-        flexShrink: 0,
-      }}
-    >
-
-      {/* DECORACIÓN SUPERIOR */}
-
-      <CapaImagen
-        src={IMAGENES.cabecera}
-        estilo={{
-          position: "absolute",
-
-          top: 0,
-
-          left: 0,
-
-          width: "100%",
-
-          height: "100%",
-
-          objectFit: "contain",
-
-          objectPosition: "center top",
-
-          zIndex: 1,
-        }}
-      />
-
-      {/* ESCUDO OFICIAL */}
-
-      <CapaImagen
-        src={IMAGENES.escudoClub}
-        alt="Club Bàsquet Andratx"
-        estilo={{
-          position: "absolute",
-
-          top: 40,
-
-          left: 36,
-
-          width: 152,
-
-          height: 152,
-
-          objectFit: "contain",
-
-          zIndex: 3,
-
-          filter:
-            "drop-shadow(0 3px 3px rgba(0,0,0,.18))",
-        }}
-      />
-
-      {/* TÍTULO */}
-
-      <div
-        style={{
-          position: "absolute",
-
-          left: 205,
-
-          top: 34,
-
-          width: 680,
-
-          height: 190,
-
-          zIndex: 4,
-
-          display: "flex",
-
-          flexDirection: "column",
-
-          justifyContent: "center",
-
-          alignItems: "flex-start",
-
-          transform: "rotate(-3deg)",
-
-          fontFamily:
-            TIPOGRAFIAS.titular,
-
-          fontStyle: "italic",
-
-          fontWeight: 900,
-
-          textTransform: "uppercase",
-        }}
-      >
-
-        <div
-          style={{
-            color: COLORES.blanco,
-
-            fontSize:
-              calcularTamanoTexto(
-                lineaPrincipal,
-
-                105,
-
-                35,
-
-                9,
-              ),
-
-            lineHeight: 0.94,
-
-            letterSpacing: -1.5,
-
-            textShadow:
-              "0 3px 2px rgba(0,0,0,.10)",
-
-            ...estiloTextoLimitado(
-              lineaSecundaria ? 1 : 3,
-            ),
-          }}
-        >
-          {lineaPrincipal}
-        </div>
-
-        {lineaSecundaria && (
-          <div
-            style={{
-              marginTop: 5,
-
-              color:
-                COLORES.amarillo,
-
-              fontSize: 63,
-
-              lineHeight: 1,
-
-              letterSpacing: -1,
-
-              whiteSpace: "nowrap",
-            }}
-          >
-            {lineaSecundaria}
-          </div>
-        )}
-      </div>
-
-      {/* PINTADA AMARILLA */}
-
-      <div
-        style={{
-          position: "absolute",
-
-          left: 198,
-
-          top: 218,
-
-          width: 680,
-
-          height: 82,
-
-          zIndex: 5,
-
-          transform:
-            "rotate(-2deg)",
-        }}
-      >
-        <CapaImagen
-          src={
-            IMAGENES.pintadaAmarilla
-          }
-          estilo={{
-            position: "absolute",
-
-            inset: 0,
-
-            width: "100%",
-
-            height: "100%",
-
-            objectFit: "fill",
-          }}
-        />
-
-        <div
-          style={{
-            position: "absolute",
-
-            inset: 0,
-
-            display: "flex",
-
-            justifyContent: "center",
-
-            alignItems: "center",
-
-            color:
-              COLORES.azulOscuro,
-
-            fontFamily:
-              TIPOGRAFIAS.titular,
-
-            fontSize: 35,
-
-            fontWeight: 900,
-
-            fontStyle: "italic",
-
-            letterSpacing: 0.4,
-
-            whiteSpace: "nowrap",
-          }}
-        >
-          CLUB BÀSQUET ANDRATX
-        </div>
+    <header style={{ position: "relative", width: ANCHO_PUBLICACION, height: ALTO_CABECERA, overflow: "hidden", flexShrink: 0 }}>
+      <CapaImagen src={IMAGENES.cabecera} estilo={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center top", zIndex: 1 }} />
+      <CapaImagen src={IMAGENES.escudoClub} alt="Club Bàsquet Andratx" estilo={{ position: "absolute", top: 18, left: 24, width: 156, height: 156, objectFit: "contain", zIndex: 4, filter: "drop-shadow(0 3px 6px rgba(0,0,0,.22))" }} />
+      <div style={{ position: "absolute", top: 18, left: 260, width: 520, height: 160, zIndex: 5, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center", transform: "rotate(-2deg)", fontFamily: TIPOGRAFIAS.titular, fontStyle: "italic", fontWeight: 900, textTransform: "uppercase" }}>
+        <div style={{ width: "100%", color: COLORES.blanco, fontSize: normal ? (idioma === "es" ? 88 : 94) : calcularTamanoTexto(personalizado, 80, 34, 12), lineHeight: .96, letterSpacing: .3, textShadow: "0 3px 3px rgba(0,0,0,.18)", ...estiloTextoLimitado(normal ? 1 : 3) }}>{normal ? textos.tituloPrincipal : personalizado}</div>
+        {normal && <div style={{ width: "100%", marginTop: 6, color: COLORES.amarillo, fontSize: 56, lineHeight: 1.01, whiteSpace: "nowrap", textShadow: "0 2px 2px rgba(0,0,0,.1)" }}>{textos.tituloSecundario}</div>}
       </div>
     </header>
   );
 }
 
-// ======================================================
-// ESCUDO DE UN EQUIPO
-// ======================================================
-
 function EscudoEquipo({
-  url,
-
+  urls,
   nombre,
 }: {
-  url: string | null | undefined;
-
+  urls: string[];
   nombre: string;
 }) {
-  const [
-    errorImagen,
+  const [indiceImagen, setIndiceImagen] =
+    useState(0);
 
-    setErrorImagen,
-  ] = useState(false);
+  const url =
+    urls[indiceImagen] ?? null;
 
   return (
     <div
       style={{
-        width: 66,
+        width: TAMANO_ESCUDOS,
 
-        height: 66,
+        height: TAMANO_ESCUDOS,
 
         flexShrink: 0,
 
@@ -1020,15 +924,29 @@ function EscudoEquipo({
         alignItems: "center",
       }}
     >
-      {url && !errorImagen ? (
+      {url ? (
         <img
+          key={url}
           src={url}
-          alt=""
-          crossOrigin="anonymous"
+          alt={`Escudo de ${nombre}`}
+          loading="eager"
           draggable={false}
-          onError={() =>
-            setErrorImagen(true)
-          }
+
+          /*
+           * Las imágenes internas utilizan
+           * las cookies de sesión del navegador.
+           *
+           * No forzamos crossOrigin para evitar
+           * rechazos innecesarios en las imágenes
+           * externas durante la previsualización.
+           */
+
+          onError={() => {
+            setIndiceImagen(
+              (anterior) => anterior + 1,
+            );
+          }}
+
           style={{
             display: "block",
 
@@ -1042,25 +960,23 @@ function EscudoEquipo({
       ) : (
         <div
           style={{
-            width: 53,
+            width: 64,
 
-            height: 53,
+            height: 64,
 
-            borderRadius: 12,
+            borderRadius: 9,
 
-            backgroundColor:
-              "#edf1f5",
+            backgroundColor: "#edf0f4",
 
-            color:
-              COLORES.azulOscuro,
+            color: COLORES.azulOscuro,
 
             display: "flex",
 
-            justifyContent: "center",
-
             alignItems: "center",
 
-            fontSize: 29,
+            justifyContent: "center",
+
+            fontSize: 30,
 
             fontWeight: 900,
           }}
@@ -1078,28 +994,33 @@ function EscudoEquipo({
 }
 
 // ======================================================
-// BLOQUE DE UN EQUIPO
+// EQUIPO DENTRO DE LA TARJETA
 // ======================================================
 
 function EquipoPartido({
   nombre,
-
-  escudo,
-
+  escudos,
   modificado = false,
 }: {
   nombre: string;
-
-  escudo: string | null | undefined;
-
+  escudos: string[];
   modificado?: boolean;
 }) {
+  const nombreEquipo =
+    normalizarTexto(nombre) || "—";
+
   return (
     <div
       style={{
         minWidth: 0,
 
+        width: "100%",
+
         height: "100%",
+
+        padding: "8px 4px 6px",
+
+        boxSizing: "border-box",
 
         display: "flex",
 
@@ -1109,273 +1030,101 @@ function EquipoPartido({
 
         justifyContent: "center",
 
-        gap: 5,
-
-        padding: "7px 4px",
-
-        boxSizing: "border-box",
+        gap: 4,
 
         textAlign: "center",
       }}
     >
       <EscudoEquipo
-        key={escudo ?? nombre}
-        nombre={nombre}
-        url={escudo}
+        key={escudos.join("|")}
+        urls={escudos}
+        nombre={nombreEquipo}
       />
 
       <div
         style={{
-          minWidth: 0,
-
           width: "100%",
 
-          color:
-            modificado
-              ? COLORES.naranja
-              : COLORES.azulOscuro,
+          minWidth: 0,
 
-          fontSize:
-            calcularTamanoTexto(
-              nombre,
+          minHeight: 24,
 
-              19,
+          display: "flex",
 
-              13,
+          justifyContent: "center",
 
-              20,
-            ),
-
-          fontFamily:
-            TIPOGRAFIAS.principal,
-
-          fontWeight: 900,
-
-          lineHeight: 1.05,
-
-          textTransform: "uppercase",
-
-          ...estiloTextoLimitado(3),
+          alignItems: "center",
         }}
       >
-        {nombre || "—"}
-      </div>
-    </div>
-  );
-}
-
-// ======================================================
-// BLOQUE AMARILLO — CATEGORÍA
-// ======================================================
-
-function CategoriaPartido({
-  partido,
-}: {
-  partido: PartidoPublicacion;
-}) {
-  const categoria =
-    obtenerCategoria(partido);
-
-  const nivel =
-    obtenerNivel(partido);
-
-  const competicion =
-    normalizarTexto(
-      partido.competicion,
-    );
-
-  const mostrarCompeticion =
-    competicion &&
-    competicion.toLowerCase() !==
-      nivel.toLowerCase() &&
-    competicion.toLowerCase() !==
-      categoria.toLowerCase();
-
-  return (
-    <div
-      style={{
-        position: "relative",
-
-        minWidth: 0,
-
-        height: "100%",
-
-        padding: "12px 18px",
-
-        boxSizing: "border-box",
-
-        backgroundColor:
-          COLORES.amarillo,
-
-        display: "flex",
-
-        flexDirection: "column",
-
-        justifyContent: "center",
-
-        alignItems: "flex-start",
-
-        overflow: "hidden",
-      }}
-    >
-
-      {/* DETALLE DECORATIVO */}
-
-      <div
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-
-          top: 0,
-
-          right: -15,
-
-          width: 52,
-
-          height: "100%",
-
-          backgroundColor:
-            "rgba(255,255,255,.10)",
-
-          transform:
-            "skewX(-16deg)",
-        }}
-      />
-
-      <div
-        style={{
-          position: "relative",
-
-          color:
-            colorCampo(
-              partido,
-
-              COLORES.azulOscuro,
-
-              "categoria",
-            ),
-
-          fontFamily:
-            TIPOGRAFIAS.titular,
-
-          fontSize:
-            calcularTamanoTexto(
-              categoria,
-
-              34,
-
-              19,
-
-              17,
-            ),
-
-          fontWeight: 900,
-
-          fontStyle: "italic",
-
-          lineHeight: 0.98,
-
-          textTransform: "uppercase",
-
-          ...estiloTextoLimitado(3),
-        }}
-      >
-        {categoria}
-      </div>
-
-      {nivel && (
-        <div
+        <span
           style={{
-            position: "relative",
-
-            marginTop: 6,
-
-            color:
-              colorCampo(
-                partido,
-
-                COLORES.azulOscuro,
-
-                "nivel",
-
-                "grupo",
-              ),
+            color: modificado
+              ? COLORES.naranja
+              : COLORES.azulTexto,
 
             fontFamily:
               TIPOGRAFIAS.principal,
 
-            fontSize: 19,
+            fontSize:
+              calcularTamanoTexto(
+                nombreEquipo,
+                15,
+                11,
+                24,
+              ),
 
-            fontWeight: 800,
+            fontWeight: 900,
 
-            lineHeight: 1.05,
+            lineHeight: 1.06,
 
             textTransform: "uppercase",
 
-            ...estiloTextoLimitado(1),
-          }}
-        >
-          {nivel}
-        </div>
-      )}
-
-      {mostrarCompeticion && (
-        <div
-          style={{
-            position: "relative",
-
-            marginTop: 5,
-
-            color:
-              colorCampo(
-                partido,
-
-                COLORES.azulOscuro,
-
-                "competicion",
-              ),
-
-            opacity: 0.85,
-
-            fontSize: 13,
-
-            fontWeight: 700,
-
-            lineHeight: 1,
+            letterSpacing: 0.1,
 
             ...estiloTextoLimitado(2),
           }}
         >
-          {competicion}
-        </div>
-      )}
+          {nombreEquipo}
+        </span>
+      </div>
     </div>
   );
 }
 
 // ======================================================
-// FILA DE INFORMACIÓN
+// BLOQUE AMARILLO DE CATEGORÍA
 // ======================================================
+
+function CategoriaPartido({ partido, idioma }: { partido: PartidoPublicacion; idioma: IdiomaPublicacionPartidos }) {
+  const categoria = obtenerCategoria(partido, idioma);
+  const nivel = obtenerNivel(partido, idioma);
+  const grupo = obtenerGrupo(partido, idioma);
+  const secundario = nivel || normalizarTexto(partido.competicion);
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%", minWidth: 0, padding: "11px 14px", boxSizing: "border-box", overflow: "hidden", backgroundColor: COLORES.amarillo, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "flex-start" }}>
+      <div aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, right: -24, width: 52, backgroundColor: "rgba(255,255,255,.14)", transform: "skewX(-18deg)" }} />
+      <div style={{ position: "relative", zIndex: 1, width: "100%", color: colorCampo(partido, COLORES.azulOscuro, "categoria"), fontFamily: TIPOGRAFIAS.categoria, fontSize: calcularTamanoTexto(categoria, 28, 18, 16), fontWeight: 900, lineHeight: .96, textTransform: "uppercase", ...estiloTextoLimitado(3) }}>{categoria}</div>
+      {secundario && <div style={{ position: "relative", zIndex: 1, marginTop: 6, color: colorCampo(partido, COLORES.azulOscuro, nivel ? "nivel" : "competicion"), fontFamily: TIPOGRAFIAS.principal, fontSize: calcularTamanoTexto(secundario, 13, 10, 18), fontWeight: 800, lineHeight: 1.08, ...estiloTextoLimitado(1) }}>{secundario}</div>}
+      {grupo && compararTexto(grupo) !== compararTexto(secundario) && <div style={{ position: "relative", zIndex: 1, marginTop: 2, color: colorCampo(partido, COLORES.azulOscuro, "grupo"), fontFamily: TIPOGRAFIAS.principal, fontSize: 11, fontWeight: 700, lineHeight: 1.05, ...estiloTextoLimitado(1) }}>{grupo}</div>}
+    </div>
+  );
+}
 
 function DatoPartido({
   icono,
-
   children,
-
   estilo,
 }: {
   icono?: ReactNode;
-
   children: ReactNode;
-
   estilo?: CSSProperties;
 }) {
   return (
     <div
       style={{
-        display: "flex",
-
         minWidth: 0,
+
+        display: "flex",
 
         alignItems: "center",
 
@@ -1392,324 +1141,51 @@ function DatoPartido({
 }
 
 // ======================================================
-// BLOQUE DERECHO — HORARIO Y UBICACIÓN
+// BLOQUE DERECHO DE INFORMACIÓN
 // ======================================================
 
-function InformacionPartido({
-  partido,
-
-  idioma,
-}: {
-  partido: PartidoPublicacion;
-
-  idioma: IdiomaPublicacionPartidos;
-}) {
-  const instalacion =
-    obtenerInstalacion(
-      partido,
-
-      idioma,
-    );
-
-  const direccion =
-    obtenerDireccion(partido);
-
-  const colorFecha =
-    colorCampo(
-      partido,
-
-      COLORES.azulOscuro,
-
-      "fecha",
-    );
-
-  const colorHora =
-    colorCampo(
-      partido,
-
-      COLORES.azulOscuro,
-
-      "hora",
-    );
-
-  const colorEquipacion =
-    colorCampo(
-      partido,
-
-      COLORES.azulOscuro,
-
-      "equipacion",
-    );
-
-  const colorInstalacion =
-    colorCampo(
-      partido,
-
-      COLORES.azulOscuro,
-
-      "campo",
-
-      "pabellon",
-
-      "municipio",
-
-      "localidad",
-    );
-
-  const colorDireccion =
-    colorCampo(
-      partido,
-
-      COLORES.grisTexto,
-
-      "direccion",
-
-      "codigoPostal",
-
-      "localidad",
-    );
-
+function InformacionPartido({ partido, idioma }: { partido: PartidoPublicacion; idioma: IdiomaPublicacionPartidos }) {
+  const fecha = formatearFecha(partido.fecha, idioma);
+  const hora = formatearHora(partido.hora, idioma);
+  const instalacion = obtenerInstalacion(partido, idioma);
+  const direccion = obtenerDireccion(partido);
+  const equipacion = normalizarTexto(partido.equipacion);
+  const cFecha = colorCampo(partido, COLORES.azulTexto, "fecha");
+  const cHora = colorCampo(partido, COLORES.azulTexto, "hora");
+  const cLugar = colorCampo(partido, COLORES.azulTexto, "campo", "pabellon", "municipio", "localidad");
+  const cDir = colorCampo(partido, COLORES.grisTexto, "direccion", "codigoPostal", "localidad");
   return (
-    <div
-      style={{
-        position: "relative",
-
-        minWidth: 0,
-
-        height: "100%",
-
-        padding: "12px 15px",
-
-        boxSizing: "border-box",
-
-        borderLeft:
-          "2px solid #e8edf2",
-
-        backgroundColor:
-          COLORES.blanco,
-
-        display: "flex",
-
-        flexDirection: "column",
-
-        justifyContent: "center",
-
-        gap: 7,
-
-        overflow: "hidden",
-      }}
-    >
-
-      {/* FECHA Y EQUIPACIÓN */}
-
-      <div
-        style={{
-          display: "flex",
-
-          alignItems: "center",
-
-          justifyContent:
-            "space-between",
-
-          gap: 5,
-        }}
-      >
-        <DatoPartido
-          icono={
-            <IconoCalendario
-              tamano={19}
-              color={colorFecha}
-            />
-          }
-        >
-          <span
-            style={{
-              color: colorFecha,
-
-              fontFamily:
-                TIPOGRAFIAS.principal,
-
-              fontSize: 21,
-
-              fontWeight: 900,
-
-              lineHeight: 1,
-
-              textTransform: "uppercase",
-
-              ...estiloTextoLimitado(1),
-            }}
-          >
-            {formatearFecha(
-              partido.fecha,
-
-              idioma,
-            )}
-          </span>
-        </DatoPartido>
-
-        {partido.equipacion && (
-          <DatoPartido
-            icono={
-              <IconoCamiseta
-                tamano={19}
-                color={colorEquipacion}
-              />
-            }
-          >
-            <span
-              style={{
-                color:
-                  colorEquipacion,
-
-                fontSize: 19,
-
-                fontWeight: 900,
-
-                lineHeight: 1,
-
-                ...estiloTextoLimitado(1),
-              }}
-            >
-              {partido.equipacion}
-            </span>
-          </DatoPartido>
-        )}
+    <div style={{ position: "relative", minWidth: 0, height: "100%", padding: "10px 14px", boxSizing: "border-box", borderLeft: `1px solid ${COLORES.grisClaro}`, backgroundColor: COLORES.blanco, display: "flex", flexDirection: "column", justifyContent: "center", gap: 5, overflow: "hidden" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minWidth: 0 }}>
+        <DatoPartido icono={<IconoCalendario tamano={17} color={cFecha} />}><span style={{ color: cFecha, fontFamily: TIPOGRAFIAS.principal, fontSize: calcularTamanoTexto(fecha, 15, 12, 15), fontWeight: 900, lineHeight: 1, whiteSpace: "nowrap" }}>{fecha}</span></DatoPartido>
+        {equipacion && <span style={{ display: "inline-flex", alignItems: "center", minHeight: 22, padding: "2px 8px", borderRadius: 999, backgroundColor: "#eef2f8", color: colorCampo(partido, COLORES.azulTexto, "equipacion"), fontSize: 12, fontWeight: 900, lineHeight: 1, whiteSpace: "nowrap" }}>{equipacion}</span>}
       </div>
-
-      {/* HORA */}
-
-      <DatoPartido
-        icono={
-          <IconoReloj
-            tamano={19}
-            color={colorHora}
-          />
-        }
-      >
-        <span
-          style={{
-            color: colorHora,
-
-            fontFamily:
-              TIPOGRAFIAS.principal,
-
-            fontSize: 24,
-
-            fontWeight: 900,
-
-            lineHeight: 1,
-          }}
-        >
-          {formatearHora(
-            partido.hora,
-
-            idioma,
-          )}
-        </span>
-      </DatoPartido>
-
-      {/* INSTALACIÓN */}
-
-      <DatoPartido
-        icono={
-          <IconoUbicacion
-            tamano={19}
-            color={colorInstalacion}
-          />
-        }
-        estilo={{
-          alignItems: "flex-start",
-
-          minHeight: 0,
-        }}
-      >
-        <div
-          style={{
-            minWidth: 0,
-
-            flex: 1,
-          }}
-        >
-          <div
-            style={{
-              color:
-                colorInstalacion,
-
-              fontFamily:
-                TIPOGRAFIAS.principal,
-
-              fontSize:
-                calcularTamanoTexto(
-                  instalacion,
-
-                  17,
-
-                  13,
-
-                  30,
-                ),
-
-              fontWeight: 800,
-
-              lineHeight: 1.05,
-
-              ...estiloTextoLimitado(2),
-            }}
-          >
-            {instalacion}
-          </div>
-
-          {direccion && (
-            <div
-              style={{
-                marginTop: 3,
-
-                color:
-                  colorDireccion,
-
-                fontFamily:
-                  TIPOGRAFIAS.secundaria,
-
-                fontSize: 11,
-
-                fontWeight: 600,
-
-                lineHeight: 1.1,
-
-                ...estiloTextoLimitado(2),
-              }}
-            >
-              {direccion}
-            </div>
-          )}
+      <DatoPartido icono={<IconoReloj tamano={17} color={cHora} />}><span style={{ color: cHora, fontFamily: TIPOGRAFIAS.principal, fontSize: calcularTamanoTexto(hora, 23, 16, 10), fontWeight: 900, lineHeight: 1.03, letterSpacing: -.2 }}>{hora}</span></DatoPartido>
+      <DatoPartido icono={<IconoUbicacion tamano={17} color={cLugar} />} estilo={{ alignItems: "flex-start" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ color: cLugar, fontFamily: TIPOGRAFIAS.secundaria, fontSize: calcularTamanoTexto(instalacion, 13, 10, 30), fontWeight: 800, lineHeight: 1.08, textTransform: "uppercase", ...estiloTextoLimitado(2) }}>{instalacion}</div>
+          {direccion && <div style={{ marginTop: 3, color: cDir, fontFamily: TIPOGRAFIAS.secundaria, fontSize: calcularTamanoTexto(direccion, 10, 9, 45), fontWeight: 700, lineHeight: 1.08, ...estiloTextoLimitado(2) }}>{direccion}</div>}
         </div>
       </DatoPartido>
     </div>
   );
 }
 
-// ======================================================
-// CAPAS 7, 8 Y 9 — SELLOS
-// ======================================================
-
 function SelloEstado({
   partido,
-
   idioma,
 }: {
   partido: PartidoPublicacion;
-
   idioma: IdiomaPublicacionPartidos;
 }) {
-  const estado =
-    partido.estado;
+  const [errorImagen, setErrorImagen] =
+    useState(false);
+
+  const estado = partido.estado;
 
   if (
     estado === "partido" ||
-
     estado === "descansa" ||
-
     partido.mostrarMarcaEstado === false
   ) {
     return null;
@@ -1717,47 +1193,24 @@ function SelloEstado({
 
   const configuracion = {
     cancelado: {
-      imagen:
-        IMAGENES.cancelado,
-
-      color:
-        COLORES.rojo,
-
-      texto:
-        TEXTOS[idioma].cancelado,
+      imagen: IMAGENES.cancelado,
+      color: COLORES.rojo,
+      texto: TEXTOS[idioma].cancelado,
     },
 
     modificado: {
-      imagen:
-        IMAGENES.modificado,
-
-      color:
-        COLORES.naranja,
-
-      texto:
-        TEXTOS[idioma].modificado,
+      imagen: IMAGENES.modificado,
+      color: COLORES.naranja,
+      texto: TEXTOS[idioma].modificado,
     },
 
     aplazado: {
-      imagen:
-        IMAGENES.aplazado,
-
-      color:
-        COLORES.azulAplazado,
-
-      texto:
-        TEXTOS[idioma].aplazado,
+      imagen: IMAGENES.aplazado,
+      color: COLORES.azulAplazado,
+      texto: TEXTOS[idioma].aplazado,
     },
   }[estado];
 
-  /*
-   * Los recursos gráficos originales
-   * contienen el texto en castellano.
-   *
-   * En catalán utilizamos una marca
-   * construida mediante CSS para
-   * respetar el idioma seleccionado.
-   */
 
   return (
     <div
@@ -1765,16 +1218,23 @@ function SelloEstado({
       style={{
         position: "absolute",
 
-        left: 245,
+        left:
+          ANCHO_CATEGORIA +
+          (
+            ANCHO_PUBLICACION -
+            MARGEN_HORIZONTAL * 2 -
+            ANCHO_CATEGORIA -
+            ANCHO_INFORMACION
+          ) / 2,
 
         top: "50%",
 
-        width: 350,
+        width: 314,
 
-        height: 105,
+        height: 102,
 
         transform:
-          "translateY(-50%)",
+          "translate(-50%, -50%)",
 
         display: "flex",
 
@@ -1782,27 +1242,34 @@ function SelloEstado({
 
         justifyContent: "center",
 
-        zIndex: 10,
-
         pointerEvents: "none",
+
+        zIndex: 10,
       }}
     >
-      {idioma === "es" ? (
-        <CapaImagen
+      {idioma === "es" && !errorImagen ? (
+        <img
           src={configuracion.imagen}
           alt={configuracion.texto}
-          estilo={{
+          draggable={false}
+          loading="eager"
+          onError={() =>
+            setErrorImagen(true)
+          }
+          style={{
             width: "100%",
 
             height: "100%",
 
             objectFit: "contain",
+
+            display: "block",
           }}
         />
       ) : (
         <div
           style={{
-            padding: "9px 20px",
+            padding: "9px 18px",
 
             border:
               `5px solid ${configuracion.color}`,
@@ -1820,7 +1287,7 @@ function SelloEstado({
 
             fontWeight: 900,
 
-            fontSize: 37,
+            fontSize: 34,
 
             lineHeight: 1,
 
@@ -1843,16 +1310,14 @@ function SelloEstado({
 }
 
 // ======================================================
-// CAPA 6 — TARJETA COMPLETA DE PARTIDO
+// TARJETA COMPLETA DE PARTIDO
 // ======================================================
 
 function TarjetaPartido({
   partido,
-
   idioma,
 }: {
   partido: PartidoPublicacion;
-
   idioma: IdiomaPublicacionPartidos;
 }) {
   const esLocal =
@@ -1868,42 +1333,38 @@ function TarjetaPartido({
       ? partido.nombreRival
       : partido.nombreEquipo;
 
-  const escudoClub =
-    partido.imagenEquipo ??
-    IMAGENES.escudoClub;
+  const escudosClub = [
+    IMAGENES.escudoClub,
+  ];
 
-  const escudoRival =
-    partido.logoRival;
+  const escudosRival =
+    obtenerEscudosRival(partido);
 
-  const escudoLocal =
+  const escudosLocal =
     esLocal
-      ? escudoClub
-      : escudoRival;
+      ? escudosClub
+      : escudosRival;
 
-  const escudoVisitante =
+  const escudosVisitante =
     esLocal
-      ? escudoRival
-      : escudoClub;
+      ? escudosRival
+      : escudosClub;
 
-  const localModificado =
+  const nombreLocalModificado =
     campoModificado(
       partido,
-
       esLocal
         ? "nombreEquipo"
         : "nombreRival",
-
       "local",
     );
 
-  const visitanteModificado =
+  const nombreVisitanteModificado =
     campoModificado(
       partido,
-
       esLocal
         ? "nombreRival"
         : "nombreEquipo",
-
       "local",
     );
 
@@ -1912,35 +1373,35 @@ function TarjetaPartido({
       style={{
         position: "relative",
 
-        display: "grid",
-
-        gridTemplateColumns:
-          "212px minmax(0,1fr) 300px",
-
         width: "100%",
 
         height: ALTO_PARTIDO,
+
+        display: "grid",
+
+        gridTemplateColumns:
+          `${ANCHO_CATEGORIA}px minmax(0, 1fr) ${ANCHO_INFORMACION}px`,
 
         flexShrink: 0,
 
         borderRadius: 13,
 
+        boxSizing: "border-box",
+
         backgroundColor:
           COLORES.blanco,
 
         boxShadow:
-          "0 3px 8px rgba(0,0,0,.13)",
+          "0 3px 7px rgba(0,0,0,.16)",
 
         overflow: "hidden",
-
-        boxSizing: "border-box",
       }}
     >
-
-      {/* BLOQUE IZQUIERDO */}
+      {/* CATEGORÍA */}
 
       <CategoriaPartido
         partido={partido}
+        idioma={idioma}
       />
 
       {/* ENFRENTAMIENTO */}
@@ -1949,28 +1410,40 @@ function TarjetaPartido({
         style={{
           position: "relative",
 
+          width: "100%",
+
+          height: "100%",
+
           minWidth: 0,
 
           display: "grid",
 
           gridTemplateColumns:
-            "minmax(0,1fr) 40px minmax(0,1fr)",
+            "minmax(0,1fr) 42px minmax(0,1fr)",
 
           alignItems: "center",
 
-          padding: "0 10px",
+          padding: "0 8px",
 
           boxSizing: "border-box",
         }}
       >
         <EquipoPartido
           nombre={nombreLocal}
-          escudo={escudoLocal}
-          modificado={localModificado}
+          escudos={escudosLocal}
+          modificado={
+            nombreLocalModificado
+          }
         />
+
+        {/* VS */}
 
         <div
           style={{
+            width: "100%",
+
+            height: "100%",
+
             display: "flex",
 
             alignItems: "center",
@@ -1983,13 +1456,15 @@ function TarjetaPartido({
             fontFamily:
               TIPOGRAFIAS.titular,
 
-            fontSize: 28,
-
-            fontStyle: "italic",
+            fontSize: 30,
 
             fontWeight: 900,
 
+            fontStyle: "italic",
+
             lineHeight: 1,
+
+            letterSpacing: -0.6,
           }}
         >
           VS
@@ -1997,23 +1472,24 @@ function TarjetaPartido({
 
         <EquipoPartido
           nombre={nombreVisitante}
-          escudo={escudoVisitante}
+          escudos={escudosVisitante}
           modificado={
-            visitanteModificado
+            nombreVisitanteModificado
           }
         />
       </div>
 
-      {/* BLOQUE DERECHO */}
+      {/* INFORMACIÓN */}
 
       <InformacionPartido
         partido={partido}
         idioma={idioma}
       />
 
-      {/* SELLO SUPERPUESTO */}
+      {/* SELLO */}
 
       <SelloEstado
+        key={`${partido.id}-${partido.estado}-${idioma}`}
         partido={partido}
         idioma={idioma}
       />
@@ -2022,180 +1498,28 @@ function TarjetaPartido({
 }
 
 // ======================================================
-// CAPAS 10 Y 11 — PIE DE LA PUBLICACIÓN
+// DECORACIÓN INFERIOR
 // ======================================================
 
-function PiePublicacion({
-  idioma,
-}: {
-  idioma: IdiomaPublicacionPartidos;
-}) {
+function PiePublicacion({ idioma }: { idioma: IdiomaPublicacionPartidos }) {
+  const textos = TEXTOS[idioma];
+  const estiloHashtag: CSSProperties = {
+    position: "absolute", bottom: 16, zIndex: 2,
+    color: COLORES.amarillo, fontFamily: TIPOGRAFIAS.principal,
+    fontSize: 22, fontWeight: 800, fontStyle: "normal",
+    lineHeight: 1.15, letterSpacing: .15,
+    textShadow: "0 2px 3px rgba(0,0,0,.65)", whiteSpace: "nowrap",
+  };
   return (
-    <footer
-      style={{
-        position: "relative",
-
-        width: ANCHO_PUBLICACION,
-
-        height: ALTO_PIE,
-
-        flexShrink: 0,
-
-        overflow: "hidden",
-      }}
-    >
-
-      {/* DECORACIÓN INFERIOR */}
-
-      <CapaImagen
-        src={IMAGENES.pie}
-        estilo={{
-          position: "absolute",
-
-          inset: 0,
-
-          width: "100%",
-
-          height: "100%",
-
-          objectFit: "contain",
-
-          objectPosition: "center bottom",
-
-          zIndex: 1,
-        }}
-      />
-
-      {/* TEXTOS DEL PIE */}
-
-      <div
-        style={{
-          position: "relative",
-
-          zIndex: 2,
-
-          height: "100%",
-
-          boxSizing: "border-box",
-
-          padding: "6px 32px 24px",
-
-          display: "flex",
-
-          flexDirection: "column",
-
-          alignItems: "center",
-
-          justifyContent: "center",
-        }}
-      >
-
-        {/* MENSAJE CENTRAL */}
-
-        <div
-          style={{
-            color:
-              COLORES.amarillo,
-
-            fontFamily:
-              TIPOGRAFIAS.manuscrita,
-
-            fontSize: 40,
-
-            fontStyle: "italic",
-
-            fontWeight: 700,
-
-            lineHeight: 1.1,
-
-            transform:
-              "rotate(-2deg)",
-          }}
-        >
-          {TEXTOS[idioma].mensajePie}
-        </div>
-
-        {/* WEB DEL CLUB */}
-
-        <div
-          style={{
-            marginTop: 8,
-
-            color: COLORES.blanco,
-
-            fontFamily:
-              TIPOGRAFIAS.secundaria,
-
-            fontSize: 18,
-
-            fontWeight: 600,
-
-            lineHeight: 1.1,
-          }}
-        >
-          {TEXTOS[idioma].informacionWeb}
-          {" "}
-
-          <span
-            style={{
-              color:
-                COLORES.amarillo,
-
-              fontWeight: 900,
-            }}
-          >
-            cbandratx.es
-          </span>
-        </div>
-
-        {/* HASHTAGS */}
-
-        <div
-          style={{
-            display: "flex",
-
-            justifyContent:
-              "space-between",
-
-            alignItems: "center",
-
-            width: "100%",
-
-            marginTop: 17,
-
-            gap: 20,
-
-            color:
-              COLORES.amarillo,
-
-            fontFamily:
-              TIPOGRAFIAS.manuscrita,
-
-            fontSize: 22,
-
-            fontWeight: 700,
-
-            fontStyle: "italic",
-
-            lineHeight: 1,
-          }}
-        >
-          <span>
-            #sentimentblaugroc
-          </span>
-
-          <span>
-            #fentbasquetdesde1985
-          </span>
-        </div>
-      </div>
+    <footer style={{ position: "relative", width: ANCHO_PUBLICACION, height: ALTO_PIE, flexShrink: 0, overflow: "hidden", backgroundColor: "transparent" }}>
+      <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(3,25,86,.32) 0%, rgba(3,25,86,.85) 45%, rgba(3,25,86,.93) 100%)", zIndex: 1 }} />
+      <div style={{ position: "absolute", top: 4, left: 0, width: "100%", zIndex: 2, color: COLORES.amarillo, fontFamily: TIPOGRAFIAS.manuscrita, fontSize: 44, fontWeight: 800, fontStyle: "italic", lineHeight: 1.1, textAlign: "center", textShadow: "0 2px 4px rgba(0,0,0,.35)", transform: "rotate(-2deg)", whiteSpace: "nowrap" }}>{textos.mensajePie}</div>
+      <div style={{ position: "absolute", top: 76, left: 0, width: "100%", zIndex: 2, color: COLORES.blanco, fontFamily: TIPOGRAFIAS.principal, fontSize: 18, fontWeight: 700, textAlign: "center", lineHeight: 1.2, textShadow: "0 1px 3px rgba(0,0,0,.5)" }}>{textos.informacionWeb}{" "}<span style={{ color: COLORES.amarillo, fontWeight: 900 }}>cbandratx.es</span></div>
+      <div style={{ ...estiloHashtag, left: 22 }}>#sentimentblaugroc</div>
+      <div style={{ ...estiloHashtag, right: 22, textAlign: "right" }}>#fentbasquetdesde1985</div>
     </footer>
   );
 }
-
-// ======================================================
-// DISEÑO SIN PARTIDOS
-// ======================================================
 
 function ContenidoVacio({
   idioma,
@@ -2216,15 +1540,18 @@ function ContenidoVacio({
 
         justifyContent: "center",
 
+        boxSizing: "border-box",
+
+        borderRadius: 13,
+
         border:
           "2px dashed rgba(255,255,255,.35)",
 
-        borderRadius: 14,
-
-        boxSizing: "border-box",
-
         color:
           COLORES.blanco,
+
+        fontFamily:
+          TIPOGRAFIAS.principal,
 
         fontSize: 28,
 
@@ -2247,18 +1574,14 @@ const PaginaPublicacionPartidos =
     function PaginaPublicacionPartidos(
       {
         titulo,
-
         idioma,
-
         partidos,
-
         fondo,
       },
-
       referencia,
     ) {
       const partidosVisibles =
-        [...partidos]
+        [...(Array.isArray(partidos) ? partidos : [])]
           .filter(
             (partido) =>
               partido.visible &&
@@ -2266,7 +1589,8 @@ const PaginaPublicacionPartidos =
           )
           .sort(
             (primero, segundo) =>
-              primero.orden - segundo.orden,
+              primero.orden -
+              segundo.orden,
           );
 
       const altura =
@@ -2298,37 +1622,36 @@ const PaginaPublicacionPartidos =
 
             boxSizing: "border-box",
 
-            overflow: "hidden",
-
             margin: 0,
 
             padding: 0,
 
+            overflow: "hidden",
+
             backgroundColor:
               COLORES.azulFondo,
+
+            color:
+              COLORES.azulOscuro,
 
             fontFamily:
               TIPOGRAFIAS.principal,
 
             fontWeight: 600,
 
-            color:
-              COLORES.azulOscuro,
-
             textAlign: "left",
 
             direction: "ltr",
           }}
         >
-
-          {/* CAPA 1: FONDO */}
+          {/* FONDO GENERAL */}
 
           <FondoPublicacion
-            key={fondo ?? "predeterminado"}
             fondo={fondo}
+            altura={altura}
           />
 
-          {/* CONTENIDO PRINCIPAL */}
+          {/* CONTENIDO */}
 
           <div
             style={{
@@ -2336,36 +1659,35 @@ const PaginaPublicacionPartidos =
 
               zIndex: 1,
 
-              display: "flex",
-
-              flexDirection: "column",
-
               width: "100%",
 
               height: "100%",
+
+              display: "flex",
+
+              flexDirection: "column",
             }}
           >
-
-            {/* CAPAS 2 A 5: CABECERA */}
+            {/* CABECERA */}
 
             <CabeceraPublicacion
               titulo={titulo}
               idioma={idioma}
             />
 
-            {/* CAPAS 6 A 9: PARTIDOS */}
+            {/* PARTIDOS */}
 
             <main
               style={{
                 position: "relative",
-
-                boxSizing: "border-box",
 
                 display: "flex",
 
                 flexDirection: "column",
 
                 width: "100%",
+
+                boxSizing: "border-box",
 
                 paddingTop:
                   MARGEN_SUPERIOR_PARTIDOS,
@@ -2402,7 +1724,7 @@ const PaginaPublicacionPartidos =
               )}
             </main>
 
-            {/* CAPAS 10 Y 11: PIE */}
+            {/* PIE */}
 
             <PiePublicacion
               idioma={idioma}

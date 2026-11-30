@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 
 import PaginaPublicacionPartidos, {
@@ -22,20 +23,33 @@ import type {
 
 interface Propiedades {
   nombre: string;
-
   titulo: string;
-
   idioma: IdiomaPublicacionPartidos;
-
   partidos: PartidoPublicacion[];
-
   fondo: string | null;
 
-  // Compatibilidad con el controlador principal.
-
   partidosPorImagen?: number;
-
   deshabilitado?: boolean;
+}
+
+interface DatosDiseno {
+  titulo: string;
+  idioma: IdiomaPublicacionPartidos;
+  partidos: PartidoPublicacion[];
+  fondo: string | null;
+}
+
+interface ResolucionExportacion {
+  ancho: number;
+  alto: number;
+  escala: number;
+  reducida: boolean;
+}
+
+interface ResultadoExportacion {
+  archivo: Blob;
+  ancho: number;
+  alto: number;
 }
 
 type CalidadExportacion =
@@ -62,17 +76,13 @@ type NombreIcono =
 // ======================================================
 
 const ZOOM_MINIMO = 0.1;
-
 const ZOOM_MAXIMO = 1.5;
 
 const INCREMENTO_ZOOM = 0.1;
 
 const MARGEN_PREVISUALIZACION = 24;
 
-const TIEMPO_MAXIMO_IMAGEN = 12000;
-
-// Límites preventivos para la exportación en canvas.
-// Pueden variar según el dispositivo y navegador.
+const TIEMPO_MAXIMO_IMAGEN = 15000;
 
 const DIMENSION_MAXIMA_CANVAS = 16384;
 
@@ -83,7 +93,6 @@ const CALIDADES: Record<
   number
 > = {
   normal: 1,
-
   alta: 2,
 };
 
@@ -93,45 +102,32 @@ const CALIDADES: Record<
 
 function Icono({
   nombre,
-
   clase = "h-5 w-5",
 }: {
   nombre: NombreIcono;
-
   clase?: string;
 }) {
   const trazados: Record<
     NombreIcono,
-    React.ReactNode
+    ReactNode
   > = {
     descargar: (
       <>
         <path d="M12 3v12m-5-5 5 5 5-5" />
-
         <path d="M4 15v5h16v-5" />
       </>
     ),
 
     ampliar: (
       <>
-        <circle
-          cx="10.5"
-          cy="10.5"
-          r="6.5"
-        />
-
+        <circle cx="10.5" cy="10.5" r="6.5" />
         <path d="m16 16 5 5M10.5 7.5v6M7.5 10.5h6" />
       </>
     ),
 
     reducir: (
       <>
-        <circle
-          cx="10.5"
-          cy="10.5"
-          r="6.5"
-        />
-
+        <circle cx="10.5" cy="10.5" r="6.5" />
         <path d="m16 16 5 5M7.5 10.5h6" />
       </>
     ),
@@ -146,46 +142,22 @@ function Icono({
 
     ajustar: (
       <>
-        <rect
-          x="3"
-          y="5"
-          width="18"
-          height="14"
-          rx="2"
-        />
-
+        <rect x="3" y="5" width="18" height="14" rx="2" />
         <path d="m9 9-3 3 3 3M15 9l3 3-3 3" />
       </>
     ),
 
     imagen: (
       <>
-        <rect
-          x="3"
-          y="3"
-          width="18"
-          height="18"
-          rx="2"
-        />
-
-        <circle
-          cx="8"
-          cy="8"
-          r="1.5"
-        />
-
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <circle cx="8" cy="8" r="1.5" />
         <path d="m21 15-5-5L5 21" />
       </>
     ),
 
     alerta: (
       <>
-        <circle
-          cx="12"
-          cy="12"
-          r="9"
-        />
-
+        <circle cx="12" cy="12" r="9" />
         <path d="M12 8v4M12 16h.01" />
       </>
     ),
@@ -237,13 +209,17 @@ function limitarZoom(
 ): number {
   return Math.min(
     ZOOM_MAXIMO,
-
     Math.max(
       ZOOM_MINIMO,
-
       escala,
     ),
   );
+}
+
+function formatearNumero(
+  numero: number,
+): string {
+  return numero.toLocaleString("es-ES");
 }
 
 function normalizarNombreArchivo(
@@ -257,39 +233,39 @@ function normalizarNombreArchivo(
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-  return (
-    nombre ||
-    "partidos-cb-andratx"
-  );
+  return nombre || "partidos-cb-andratx";
 }
 
-function formatearNumero(
-  numero: number,
-): string {
-  return numero.toLocaleString(
-    "es-ES",
-  );
+function esperar(
+  milisegundos: number,
+): Promise<void> {
+  return new Promise((resolver) => {
+    window.setTimeout(
+      resolver,
+      milisegundos,
+    );
+  });
+}
+
+function esperarRenderizado(): Promise<void> {
+  return new Promise((resolver) => {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        resolver();
+      });
+    });
+  });
 }
 
 // ======================================================
-// CALCULAR RESOLUCIÓN DE EXPORTACIÓN
+// CALCULAR RESOLUCIÓN
 // ======================================================
 
 function calcularResolucionExportacion(
   ancho: number,
-
   alto: number,
-
   calidad: CalidadExportacion,
-): {
-  escala: number;
-
-  ancho: number;
-
-  alto: number;
-
-  reducida: boolean;
-} {
+): ResolucionExportacion {
   const escalaSolicitada =
     CALIDADES[calidad];
 
@@ -299,26 +275,15 @@ function calcularResolucionExportacion(
   const limiteAlto =
     DIMENSION_MAXIMA_CANVAS / alto;
 
-  const limitePixeles =
-    Math.sqrt(
-      MAXIMO_PIXELES_CANVAS /
-      (ancho * alto),
-    );
-
-  /*
-   * En publicaciones muy largas reducimos
-   * la resolución cuando es necesario.
-   *
-   * Nunca dividimos la imagen en páginas.
-   */
+  const limitePixeles = Math.sqrt(
+    MAXIMO_PIXELES_CANVAS /
+    (ancho * alto),
+  );
 
   const escala = Math.min(
     escalaSolicitada,
-
     limiteAncho,
-
     limiteAlto,
-
     limitePixeles,
   );
 
@@ -327,13 +292,11 @@ function calcularResolucionExportacion(
 
     ancho: Math.max(
       1,
-
       Math.floor(ancho * escala),
     ),
 
     alto: Math.max(
       1,
-
       Math.floor(alto * escala),
     ),
 
@@ -343,113 +306,714 @@ function calcularResolucionExportacion(
 }
 
 // ======================================================
-// ESPERAR CARGA DE IMÁGENES
+// COMPROBAR CARGA DE UNA IMAGEN
 // ======================================================
 
 async function esperarImagen(
   imagen: HTMLImageElement,
-): Promise<void> {
-  if (imagen.complete) {
-    return;
-  }
-
-  await new Promise<void>(
-    (resolver) => {
+  tiempoMaximo = TIEMPO_MAXIMO_IMAGEN,
+): Promise<boolean> {
+  if (!imagen.complete) {
+    await new Promise<void>((resolver) => {
       let temporizador: number;
 
-      const finalizar = () => {
-        window.clearTimeout(
-          temporizador,
-        );
+      function finalizar() {
+        window.clearTimeout(temporizador);
 
         imagen.removeEventListener(
           "load",
-
           finalizar,
         );
 
         imagen.removeEventListener(
           "error",
-
           finalizar,
         );
 
         resolver();
-      };
+      }
 
-      temporizador =
-        window.setTimeout(
-          finalizar,
-
-          TIEMPO_MAXIMO_IMAGEN,
-        );
+      temporizador = window.setTimeout(
+        finalizar,
+        tiempoMaximo,
+      );
 
       imagen.addEventListener(
         "load",
-
         finalizar,
-
-        {
-          once: true,
-        },
+        { once: true },
       );
 
       imagen.addEventListener(
         "error",
-
         finalizar,
-
-        {
-          once: true,
-        },
+        { once: true },
       );
-
-      // Evitar esperar si termina de cargar
-      // mientras se registran los eventos.
 
       if (imagen.complete) {
         finalizar();
       }
+    });
+  }
+
+  if (
+    !imagen.complete ||
+    imagen.naturalWidth === 0
+  ) {
+    return false;
+  }
+
+  try {
+    if (
+      typeof imagen.decode === "function"
+    ) {
+      await imagen.decode();
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ======================================================
+// ESPERAR TODAS LAS IMÁGENES DEL DISEÑO
+// ======================================================
+
+async function esperarImagenesDiseno(
+  elemento: HTMLElement,
+): Promise<void> {
+  const limite =
+    Date.now() +
+    TIEMPO_MAXIMO_IMAGEN;
+
+  let firmaAnterior = "";
+
+  let comprobacionesEstables = 0;
+
+  /*
+   * El componente gráfico puede sustituir
+   * un escudo que ha fallado por otra URL.
+   *
+   * Volvemos a consultar el DOM hasta que
+   * las imágenes dejan de cambiar.
+   */
+
+  while (Date.now() < limite) {
+    const imagenes = Array.from(
+      elemento.querySelectorAll("img"),
+    );
+
+    const tiempoRestante = Math.max(
+      1,
+      limite - Date.now(),
+    );
+
+    const resultados = await Promise.all(
+      imagenes.map((imagen) =>
+        esperarImagen(
+          imagen,
+          tiempoRestante,
+        ),
+      ),
+    );
+
+    await esperarRenderizado();
+
+    const imagenesActuales = Array.from(
+      elemento.querySelectorAll("img"),
+    );
+
+    const firmaActual =
+      imagenesActuales.map(
+        (imagen) =>
+          `${imagen.currentSrc || imagen.src}:${imagen.naturalWidth}`,
+      ).join("|");
+
+    const todasCargadas =
+      resultados.every(Boolean) &&
+      imagenesActuales.every(
+        (imagen) =>
+          imagen.complete &&
+          imagen.naturalWidth > 0,
+      );
+
+    if (
+      todasCargadas &&
+      firmaActual === firmaAnterior
+    ) {
+      comprobacionesEstables++;
+    } else {
+      comprobacionesEstables = 0;
+    }
+
+    if (comprobacionesEstables >= 1) {
+      return;
+    }
+
+    firmaAnterior = firmaActual;
+
+    await esperar(100);
+  }
+
+  const pendientes = Array.from(
+    elemento.querySelectorAll("img"),
+  ).filter(
+    (imagen) =>
+      !imagen.complete ||
+      imagen.naturalWidth === 0,
+  );
+
+  if (pendientes.length > 0) {
+    throw new Error(
+      `No han terminado de cargar ${pendientes.length} imágenes. Revisa los escudos y vuelve a intentarlo.`,
+    );
+  }
+}
+
+// ======================================================
+// COMPROBAR ESCUDOS NO DISPONIBLES
+// ======================================================
+
+function obtenerPartidosSinEscudos(
+  elemento: HTMLElement,
+  partidos: PartidoPublicacion[],
+): string[] {
+  const tarjetas = Array.from(
+    elemento.querySelectorAll("article"),
+  );
+
+  const problemas: string[] = [];
+
+  /*
+   * Cada tarjeta debe contener dos escudos.
+   *
+   * En el componente gráfico actual los
+   * escudos tienen un alt que comienza
+   * por "Escudo de".
+   *
+   * Si se muestra una inicial en lugar
+   * del escudo, no existirá esa imagen.
+   */
+
+  tarjetas.forEach(
+    (tarjeta, indice) => {
+      const partido =
+        partidos[indice];
+
+      if (!partido) {
+        return;
+      }
+
+      const escudos = Array.from(
+        tarjeta.querySelectorAll<HTMLImageElement>(
+          'img[alt^="Escudo de "]',
+        ),
+      );
+
+      const escudosCargados =
+        escudos.filter(
+          (escudo) =>
+            escudo.complete &&
+            escudo.naturalWidth > 0,
+        );
+
+      if (escudosCargados.length < 2) {
+        problemas.push(
+          `${partido.nombreEquipo} – ${partido.nombreRival}`,
+        );
+      }
+    },
+  );
+
+  return problemas;
+}
+
+// ======================================================
+// CONVERTIR BLOB A BASE64
+// ======================================================
+
+function convertirBlobEnDataUrl(
+  blob: Blob,
+): Promise<string> {
+  return new Promise(
+    (resolver, rechazar) => {
+      const lector =
+        new FileReader();
+
+      lector.onload = () => {
+        if (
+          typeof lector.result === "string"
+        ) {
+          resolver(lector.result);
+        } else {
+          rechazar(
+            new Error(
+              "No se ha podido convertir la imagen.",
+            ),
+          );
+        }
+      };
+
+      lector.onerror = () => {
+        rechazar(
+          new Error(
+            "No se ha podido leer el recurso gráfico.",
+          ),
+        );
+      };
+
+      lector.readAsDataURL(blob);
     },
   );
 }
 
-async function esperarImagenes(
-  elemento: HTMLElement,
-): Promise<void> {
-  const imagenes =
-    Array.from(
-      elemento.querySelectorAll("img"),
-    );
+// ======================================================
+// OBTENER IMAGEN MEDIANTE FETCH
+// ======================================================
 
-  await Promise.all(
-    imagenes.map(
-      esperarImagen,
-    ),
+async function obtenerImagenBase64(
+  origen: string,
+): Promise<string> {
+  if (
+    origen.startsWith("data:image/")
+  ) {
+    return origen;
+  }
+
+  const url = new URL(
+    origen,
+    window.location.origin,
+  );
+
+  const mismoOrigen =
+    url.origin ===
+    window.location.origin;
+
+  /*
+   * Las imágenes del endpoint de FBIB
+   * necesitan la sesión del administrador.
+   *
+   * Solo enviamos credenciales cuando
+   * el recurso pertenece a nuestro dominio.
+   */
+
+  const respuesta = await fetch(
+    url.href,
+    {
+      method: "GET",
+
+      credentials: mismoOrigen
+        ? "same-origin"
+        : "omit",
+
+      cache: "default",
+
+      signal:
+        AbortSignal.timeout(
+          TIEMPO_MAXIMO_IMAGEN,
+        ),
+    },
+  );
+
+  if (!respuesta.ok) {
+    throw new Error(
+      `No se ha podido descargar una imagen (${respuesta.status}): ${url.pathname}`,
+    );
+  }
+
+  const blob =
+    await respuesta.blob();
+
+  if (
+    blob.size === 0 ||
+    !blob.type.toLowerCase().startsWith("image/")
+  ) {
+    throw new Error(
+      `El recurso recibido no es una imagen válida: ${url.pathname}`,
+    );
+  }
+
+  return convertirBlobEnDataUrl(blob);
+}
+
+// ======================================================
+// CONVERTIR IMAGEN YA CARGADA MEDIANTE CANVAS
+// ======================================================
+
+function convertirImagenMedianteCanvas(
+  imagen: HTMLImageElement,
+): string {
+  if (
+    !imagen.complete ||
+    imagen.naturalWidth === 0 ||
+    imagen.naturalHeight === 0
+  ) {
+    throw new Error(
+      "La imagen todavía no está disponible.",
+    );
+  }
+
+  const canvas =
+    document.createElement("canvas");
+
+  canvas.width =
+    imagen.naturalWidth;
+
+  canvas.height =
+    imagen.naturalHeight;
+
+  const contexto =
+    canvas.getContext("2d");
+
+  if (!contexto) {
+    throw new Error(
+      "No se ha podido preparar el lienzo.",
+    );
+  }
+
+  contexto.drawImage(
+    imagen,
+    0,
+    0,
   );
 
   /*
-   * decode() ayuda a asegurar que las
-   * imágenes estén listas para renderizar.
+   * Si la imagen externa no permite
+   * su exportación por CORS, toDataURL
+   * lanzará un error.
    */
 
-  await Promise.allSettled(
-    imagenes
-      .filter(
-        (imagen) =>
-          imagen.complete &&
-          imagen.naturalWidth > 0 &&
-          typeof imagen.decode === "function",
-      )
-      .map(
-        (imagen) =>
-          imagen.decode(),
-      ),
+  const resultado =
+    canvas.toDataURL("image/png");
+
+  canvas.width = 0;
+  canvas.height = 0;
+
+  return resultado;
+}
+
+// ======================================================
+// CREAR CONVERSOR CON CACHÉ TEMPORAL
+// ======================================================
+
+function crearConversorImagenes() {
+  const cache = new Map<
+    string,
+    Promise<string>
+  >();
+
+  function convertir(
+    origen: string,
+    imagen?: HTMLImageElement,
+  ): Promise<string> {
+    if (
+      origen.startsWith("data:image/")
+    ) {
+      return Promise.resolve(origen);
+    }
+
+    const url = new URL(
+      origen,
+      window.location.origin,
+    ).href;
+
+    const existente =
+      cache.get(url);
+
+    if (existente) {
+      return existente;
+    }
+
+    const promesa = (async () => {
+      try {
+        return await obtenerImagenBase64(url);
+      } catch (error) {
+        /*
+         * Si fetch falla, intentamos
+         * reutilizar la imagen que ya
+         * tiene cargada el navegador.
+         */
+
+        if (imagen) {
+          try {
+            return convertirImagenMedianteCanvas(
+              imagen,
+            );
+          } catch {
+            // Conservamos el error original.
+          }
+        }
+
+        throw error;
+      }
+    })();
+
+    cache.set(
+      url,
+      promesa,
+    );
+
+    return promesa;
+  }
+
+  return convertir;
+}
+
+// ======================================================
+// CONVERTIR IMÁGENES DEL LIENZO A BASE64
+// ======================================================
+
+async function incrustarImagenes(
+  original: HTMLElement,
+  copia: HTMLElement,
+  convertir: ReturnType<
+    typeof crearConversorImagenes
+  >,
+): Promise<void> {
+  const imagenesOriginales = Array.from(
+    original.querySelectorAll("img"),
+  );
+
+  const imagenesCopia = Array.from(
+    copia.querySelectorAll("img"),
+  );
+
+  await Promise.all(
+    imagenesCopia.map(
+      async (imagen, indice) => {
+        const originalImagen =
+          imagenesOriginales[indice];
+
+        const origen =
+          originalImagen?.currentSrc ||
+          originalImagen?.src ||
+          imagen.src;
+
+        if (!origen) {
+          throw new Error(
+            "Se ha encontrado una imagen sin origen.",
+          );
+        }
+
+        const imagenBase64 =
+          await convertir(
+            origen,
+            originalImagen,
+          );
+
+        imagen.removeAttribute("srcset");
+        imagen.removeAttribute("sizes");
+        imagen.removeAttribute("crossorigin");
+
+        imagen.loading = "eager";
+
+        imagen.src = imagenBase64;
+
+        const cargada =
+          await esperarImagen(imagen);
+
+        if (!cargada) {
+          throw new Error(
+            `No se ha podido incorporar ${imagen.alt || "una imagen"} al PNG.`,
+          );
+        }
+      },
+    ),
   );
 }
 
 // ======================================================
-// ESPERAR FUENTES TIPOGRÁFICAS
+// EXTRAER URL DE FONDOS CSS
+// ======================================================
+
+function obtenerUrlsFondo(
+  valor: string,
+): {
+  coincidencia: string;
+  url: string;
+}[] {
+  const expresion =
+    /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/g;
+
+  const resultados: {
+    coincidencia: string;
+    url: string;
+  }[] = [];
+
+  for (
+    const coincidencia of valor.matchAll(expresion)
+  ) {
+    const url = (
+      coincidencia[1] ??
+      coincidencia[2] ??
+      coincidencia[3] ??
+      ""
+    ).trim();
+
+    if (url) {
+      resultados.push({
+        coincidencia: coincidencia[0],
+        url,
+      });
+    }
+  }
+
+  return resultados;
+}
+
+// ======================================================
+// INCRUSTAR FONDOS CSS
+// ======================================================
+
+async function incrustarFondos(
+  original: HTMLElement,
+  copia: HTMLElement,
+  convertir: ReturnType<
+    typeof crearConversorImagenes
+  >,
+): Promise<void> {
+  const elementosOriginales = [
+    original,
+
+    ...Array.from(
+      original.querySelectorAll("*"),
+    ),
+  ];
+
+  const elementosCopia = [
+    copia,
+
+    ...Array.from(
+      copia.querySelectorAll("*"),
+    ),
+  ];
+
+  await Promise.all(
+    elementosCopia.map(
+      async (elemento, indice) => {
+        if (
+          !(elemento instanceof HTMLElement)
+        ) {
+          return;
+        }
+
+        const elementoOriginal =
+          elementosOriginales[indice];
+
+        if (!elementoOriginal) {
+          return;
+        }
+
+        const fondo =
+          window.getComputedStyle(
+            elementoOriginal,
+          ).backgroundImage;
+
+        if (
+          !fondo ||
+          fondo === "none" ||
+          !fondo.includes("url(")
+        ) {
+          return;
+        }
+
+        let fondoFinal = fondo;
+
+        const recursos =
+          obtenerUrlsFondo(fondo);
+
+        for (const recurso of recursos) {
+          const imagenBase64 =
+            await convertir(recurso.url);
+
+          fondoFinal =
+            fondoFinal.replace(
+              recurso.coincidencia,
+              `url("${imagenBase64}")`,
+            );
+        }
+
+        elemento.style.backgroundImage =
+          fondoFinal;
+      },
+    ),
+  );
+}
+
+// ======================================================
+// CREAR COPIA INDEPENDIENTE PARA EXPORTAR
+// ======================================================
+
+function crearCopiaExportacion(
+  elemento: HTMLElement,
+  ancho: number,
+  alto: number,
+): {
+  contenedor: HTMLDivElement;
+  copia: HTMLElement;
+} {
+  const contenedor =
+    document.createElement("div");
+
+  Object.assign(
+    contenedor.style,
+    {
+      position: "fixed",
+
+      left: "-30000px",
+      top: "0",
+
+      width: `${ancho}px`,
+      height: `${alto}px`,
+
+      pointerEvents: "none",
+
+      overflow: "hidden",
+    },
+  );
+
+  contenedor.setAttribute(
+    "aria-hidden",
+    "true",
+  );
+
+  const copia =
+    elemento.cloneNode(true) as HTMLElement;
+
+  Object.assign(
+    copia.style,
+    {
+      width: `${ancho}px`,
+      minWidth: `${ancho}px`,
+      height: `${alto}px`,
+
+      margin: "0",
+      padding: "0",
+
+      transform: "none",
+
+      border: "none",
+      borderRadius: "0",
+
+      boxShadow: "none",
+    },
+  );
+
+  contenedor.appendChild(copia);
+
+  document.body.appendChild(
+    contenedor,
+  );
+
+  return {
+    contenedor,
+    copia,
+  };
+}
+
+// ======================================================
+// ESPERAR TIPOGRAFÍAS
 // ======================================================
 
 async function esperarFuentes(): Promise<void> {
@@ -457,40 +1021,256 @@ async function esperarFuentes(): Promise<void> {
     return;
   }
 
-  await document.fonts.ready;
+  const cargadas = await Promise.race([
+    document.fonts.ready.then(
+      () => true,
+    ),
+
+    esperar(
+      TIEMPO_MAXIMO_IMAGEN,
+    ).then(
+      () => false,
+    ),
+  ]);
+
+  if (!cargadas) {
+    throw new Error(
+      "Las tipografías no han terminado de cargar.",
+    );
+  }
 }
 
 // ======================================================
-// ESPERAR RENDERIZADO
+// GENERAR PNG
 // ======================================================
 
-async function esperarRenderizado(): Promise<void> {
-  await new Promise<void>(
-    (resolver) => {
-      window.requestAnimationFrame(
-        () => {
-          window.requestAnimationFrame(
-            () => resolver(),
+async function generarImagenPng(
+  elemento: HTMLElement,
+  ancho: number,
+  alto: number,
+  calidad: CalidadExportacion,
+  partidos: PartidoPublicacion[],
+  alCambiarProgreso: (
+    mensaje: string,
+  ) => void,
+): Promise<ResultadoExportacion | null> {
+  alCambiarProgreso(
+    "Comprobando los escudos y recursos gráficos...",
+  );
+
+  await esperarImagenesDiseno(
+    elemento,
+  );
+
+  await esperarRenderizado();
+
+  // Comprobar si algún escudo ha terminado
+  // mostrando la inicial del equipo.
+
+  const partidosSinEscudos =
+    obtenerPartidosSinEscudos(
+      elemento,
+      partidos,
+    );
+
+  if (partidosSinEscudos.length > 0) {
+    const listado =
+      partidosSinEscudos
+        .slice(0, 10)
+        .map(
+          (partido) => `- ${partido}`,
+        )
+        .join("\n");
+
+    const restantes =
+      partidosSinEscudos.length - 10;
+
+    const mensaje =
+      `Hay ${partidosSinEscudos.length} partidos con algún escudo no disponible:\n\n` +
+      listado +
+      (
+        restantes > 0
+          ? `\n\nY ${restantes} partidos más.`
+          : ""
+      ) +
+      "\n\n¿Quieres descargar igualmente la publicación?";
+
+    if (!window.confirm(mensaje)) {
+      return null;
+    }
+  }
+
+  alCambiarProgreso(
+    "Comprobando tipografías...",
+  );
+
+  await esperarFuentes();
+
+  const resolucion =
+    calcularResolucionExportacion(
+      ancho,
+      alto,
+      calidad,
+    );
+
+  const {
+    contenedor,
+    copia,
+  } = crearCopiaExportacion(
+    elemento,
+    ancho,
+    alto,
+  );
+
+  let canvas:
+    HTMLCanvasElement | null = null;
+
+  try {
+    const convertir =
+      crearConversorImagenes();
+
+    alCambiarProgreso(
+      "Incorporando escudos a la imagen...",
+    );
+
+    await incrustarImagenes(
+      elemento,
+      copia,
+      convertir,
+    );
+
+    alCambiarProgreso(
+      "Incorporando fondos y decoraciones...",
+    );
+
+    await incrustarFondos(
+      elemento,
+      copia,
+      convertir,
+    );
+
+    await esperarRenderizado();
+
+    alCambiarProgreso(
+      "Generando la publicación PNG...",
+    );
+
+    const { toCanvas } =
+      await import("html-to-image");
+
+    canvas = await toCanvas(
+      copia,
+      {
+        width: ancho,
+
+        height: alto,
+
+        canvasWidth:
+          resolucion.ancho,
+
+        canvasHeight:
+          resolucion.alto,
+
+        pixelRatio: 1,
+
+        cacheBust: false,
+
+        skipAutoScale: true,
+
+        backgroundColor: "#10258b",
+
+        style: {
+          transform: "none",
+
+          transformOrigin:
+            "top left",
+
+          width: `${ancho}px`,
+
+          height: `${alto}px`,
+
+          minWidth: `${ancho}px`,
+
+          margin: "0",
+
+          padding: "0",
+
+          border: "none",
+
+          borderRadius: "0",
+
+          boxShadow: "none",
+        },
+      },
+    );
+
+    if (
+      canvas.width !== resolucion.ancho ||
+      canvas.height !== resolucion.alto
+    ) {
+      throw new Error(
+        "El navegador no ha podido generar las dimensiones solicitadas.",
+      );
+    }
+
+    const lienzo = canvas;
+
+    const archivo =
+      await new Promise<Blob>(
+        (resolver, rechazar) => {
+          lienzo.toBlob(
+            (blob) => {
+              if (!blob) {
+                rechazar(
+                  new Error(
+                    "No se ha podido crear el archivo PNG.",
+                  ),
+                );
+
+                return;
+              }
+
+              resolver(blob);
+            },
+
+            "image/png",
           );
         },
       );
-    },
-  );
+
+    return {
+      archivo,
+
+      ancho: lienzo.width,
+
+      alto: lienzo.height,
+    };
+  } finally {
+    /*
+     * Eliminamos la copia y liberamos
+     * el canvas independientemente de
+     * si la exportación ha funcionado.
+     */
+
+    contenedor.remove();
+
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
 }
 
 // ======================================================
-// DESCARGAR ARCHIVO PNG
+// DESCARGAR ARCHIVO
 // ======================================================
 
 function descargarArchivo(
   archivo: Blob,
-
   nombre: string,
 ): void {
   const url =
-    URL.createObjectURL(
-      archivo,
-    );
+    URL.createObjectURL(archivo);
 
   const enlace =
     document.createElement("a");
@@ -517,170 +1297,14 @@ function descargarArchivo(
 }
 
 // ======================================================
-// GENERAR PNG
-// ======================================================
-
-async function generarImagenPng(
-  elemento: HTMLElement,
-
-  ancho: number,
-
-  alto: number,
-
-  calidad: CalidadExportacion,
-
-  alCambiarProgreso: (
-    mensaje: string,
-  ) => void,
-): Promise<{
-  archivo: Blob;
-
-  ancho: number;
-
-  alto: number;
-
-  reducida: boolean;
-}> {
-  alCambiarProgreso(
-    "Preparando recursos gráficos...",
-  );
-
-  await esperarImagenes(
-    elemento,
-  );
-
-  alCambiarProgreso(
-    "Preparando tipografías...",
-  );
-
-  await esperarFuentes();
-
-  await esperarRenderizado();
-
-  const resolucion =
-    calcularResolucionExportacion(
-      ancho,
-
-      alto,
-
-      calidad,
-    );
-
-  alCambiarProgreso(
-    "Generando imagen PNG...",
-  );
-
-  const {
-    toCanvas,
-  } = await import("html-to-image");
-
-  const canvas = await toCanvas(
-    elemento,
-
-    {
-      width: ancho,
-
-      height: alto,
-
-      canvasWidth:
-        resolucion.ancho,
-
-      canvasHeight:
-        resolucion.alto,
-
-      pixelRatio: 1,
-
-      cacheBust: false,
-
-      skipAutoScale: true,
-
-      backgroundColor: "#063b83",
-
-      style: {
-        transform: "none",
-
-        transformOrigin:
-          "top left",
-
-        width: `${ancho}px`,
-
-        height: `${alto}px`,
-
-        minWidth: `${ancho}px`,
-
-        margin: "0",
-
-        padding: "0",
-
-        border: "none",
-
-        borderRadius: "0",
-
-        boxShadow: "none",
-      },
-    },
-  );
-
-  if (
-    canvas.width !==
-      resolucion.ancho ||
-
-    canvas.height !==
-      resolucion.alto
-  ) {
-    throw new Error(
-      "El navegador no ha podido generar la resolución solicitada.",
-    );
-  }
-
-  const archivo =
-    await new Promise<Blob>(
-      (resolver, rechazar) => {
-        canvas.toBlob(
-          (blob) => {
-            if (!blob) {
-              rechazar(
-                new Error(
-                  "No se ha podido convertir la imagen a PNG.",
-                ),
-              );
-
-              return;
-            }
-
-            resolver(blob);
-          },
-
-          "image/png",
-        );
-      },
-    );
-
-  return {
-    archivo,
-
-    ancho: canvas.width,
-
-    alto: canvas.height,
-
-    reducida:
-      resolucion.reducida,
-  };
-}
-
-// ======================================================
 // CONTROLES DE ZOOM
 // ======================================================
 
 function ControlesZoom({
   escala,
-
   modoZoom,
-
   alAmpliar,
-
   alReducir,
-
   alAjustar,
 }: {
   escala: number;
@@ -737,7 +1361,6 @@ function ControlesZoom({
       <button
         type="button"
         title="Ajustar al ancho disponible"
-        aria-label="Ajustar al ancho disponible"
         aria-pressed={
           modoZoom === "automatico"
         }
@@ -763,15 +1386,8 @@ function ControlesZoom({
 // LIENZO DE PREVISUALIZACIÓN
 // ======================================================
 
-interface PropiedadesLienzo {
-  titulo: string;
-
-  idioma: IdiomaPublicacionPartidos;
-
-  partidos: PartidoPublicacion[];
-
-  fondo: string | null;
-
+interface PropiedadesLienzo
+  extends DatosDiseno {
   altura: number;
 
   pantallaCompleta?: boolean;
@@ -779,41 +1395,39 @@ interface PropiedadesLienzo {
 
 function LienzoPrevisualizacion({
   titulo,
-
   idioma,
-
   partidos,
-
   fondo,
-
   altura,
-
   pantallaCompleta = false,
 }: PropiedadesLienzo) {
   const contenedorRef =
     useRef<HTMLDivElement>(null);
 
   const [
-    escala,
-
-    setEscala,
-  ] = useState(0.35);
-
-  const [
     escalaAutomatica,
-
     setEscalaAutomatica,
   ] = useState(0.35);
 
   const [
+    escalaManual,
+    setEscalaManual,
+  ] = useState(0.35);
+
+  const [
     modoZoom,
-
     setModoZoom,
-  ] = useState<ModoZoom>("automatico");
+  ] = useState<ModoZoom>(
+    "automatico",
+  );
 
-  // ====================================================
-  // AJUSTAR AL ANCHO DISPONIBLE
-  // ====================================================
+  const escala =
+    modoZoom === "automatico"
+      ? escalaAutomatica
+      : escalaManual;
+
+  // Calcular automáticamente la escala
+  // según el espacio disponible.
 
   useEffect(() => {
     const contenedor =
@@ -851,14 +1465,6 @@ function LienzoPrevisualizacion({
       setEscalaAutomatica(
         nuevaEscala,
       );
-
-      if (
-        modoZoom === "automatico"
-      ) {
-        setEscala(
-          nuevaEscala,
-        );
-      }
     }
 
     actualizarEscala();
@@ -875,43 +1481,33 @@ function LienzoPrevisualizacion({
     return () => {
       observador.disconnect();
     };
-  }, [modoZoom]);
-
-  // ====================================================
-  // CAMBIAR ZOOM
-  // ====================================================
+  }, []);
 
   function ampliar() {
-    setModoZoom("manual");
-
-    setEscala((anterior) =>
+    setEscalaManual(
       limitarZoom(
-        anterior + INCREMENTO_ZOOM,
+        escala + INCREMENTO_ZOOM,
       ),
     );
+
+    setModoZoom("manual");
   }
 
   function reducir() {
-    setModoZoom("manual");
-
-    setEscala((anterior) =>
+    setEscalaManual(
       limitarZoom(
-        anterior - INCREMENTO_ZOOM,
+        escala - INCREMENTO_ZOOM,
       ),
     );
+
+    setModoZoom("manual");
   }
 
   function ajustar() {
-    setModoZoom("automatico");
-
-    setEscala(
-      escalaAutomatica,
+    setModoZoom(
+      "automatico",
     );
   }
-
-  // ====================================================
-  // INTERFAZ
-  // ====================================================
 
   return (
     <div className="min-w-0">
@@ -922,20 +1518,19 @@ function LienzoPrevisualizacion({
 
         <ControlesZoom
           escala={escala}
-
           modoZoom={modoZoom}
-
           alAmpliar={ampliar}
-
           alReducir={reducir}
-
           alAjustar={ajustar}
         />
 
         <span className="text-[11px] tabular-nums text-on-surface-variant">
-          {ANCHO_PUBLICACION}
+          {formatearNumero(ANCHO_PUBLICACION)}
+
           {" × "}
+
           {formatearNumero(altura)}
+
           {" px"}
         </span>
       </div>
@@ -947,7 +1542,7 @@ function LienzoPrevisualizacion({
         className={`relative w-full overflow-auto bg-surface-container-high ${
           pantallaCompleta
             ? "max-h-[calc(100dvh-12rem)]"
-            : "max-h-[70dvh]"
+            : "max-h-[75dvh]"
         }`}
         style={{
           backgroundImage:
@@ -964,17 +1559,14 @@ function LienzoPrevisualizacion({
           style={{
             boxSizing: "border-box",
 
-            width:
-              "max-content",
+            width: "max-content",
 
-            minWidth:
-              "100%",
+            minWidth: "100%",
 
             padding:
               MARGEN_PREVISUALIZACION / 2,
 
-            display:
-              "flex",
+            display: "flex",
 
             justifyContent:
               "center",
@@ -982,22 +1574,21 @@ function LienzoPrevisualizacion({
         >
           <div
             style={{
-              position:
-                "relative",
+              position: "relative",
 
               flexShrink: 0,
 
               width:
-                ANCHO_PUBLICACION * escala,
+                ANCHO_PUBLICACION *
+                escala,
 
               height:
                 altura * escala,
 
-              overflow:
-                "hidden",
+              overflow: "hidden",
 
               backgroundColor:
-                "#063b83",
+                "#10258b",
 
               boxShadow:
                 "0 5px 18px rgba(0,0,0,.18)",
@@ -1005,18 +1596,15 @@ function LienzoPrevisualizacion({
           >
             <div
               style={{
-                position:
-                  "absolute",
+                position: "absolute",
 
                 top: 0,
-
                 left: 0,
 
                 width:
                   ANCHO_PUBLICACION,
 
-                height:
-                  altura,
+                height: altura,
 
                 transform:
                   `scale(${escala})`,
@@ -1027,11 +1615,8 @@ function LienzoPrevisualizacion({
             >
               <PaginaPublicacionPartidos
                 titulo={titulo}
-
                 idioma={idioma}
-
                 partidos={partidos}
-
                 fondo={fondo}
               />
             </div>
@@ -1043,40 +1628,33 @@ function LienzoPrevisualizacion({
 }
 
 // ======================================================
-// MODAL DE PANTALLA COMPLETA
+// MODAL DE PREVISUALIZACIÓN AMPLIADA
 // ======================================================
 
 function ModalPrevisualizacion({
   nombre,
-
   titulo,
-
   idioma,
-
   partidos,
-
   fondo,
-
   altura,
-
   exportando,
-
+  descargaDeshabilitada,
   alCerrar,
-
   alDescargar,
 }: PropiedadesLienzo & {
   nombre: string;
 
   exportando: boolean;
 
+  descargaDeshabilitada: boolean;
+
   alCerrar: () => void;
 
   alDescargar: () => void;
 }) {
   const dialogoRef =
-    useRef<HTMLDialogElement>(
-      null,
-    );
+    useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     const dialogo =
@@ -1122,14 +1700,15 @@ function ModalPrevisualizacion({
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/50 p-4 sm:p-5">
 
         <div className="min-w-0 flex-1">
+
           <h2 className="truncate text-lg font-bold text-on-surface">
             {nombre}
           </h2>
 
           <p className="mt-1 text-xs text-on-surface-variant">
-            {partidos.length} partidos
-            {" · "}
-            Una única imagen
+            {partidos.length}
+
+            {" partidos · Una única imagen"}
           </p>
         </div>
 
@@ -1138,8 +1717,7 @@ function ModalPrevisualizacion({
           <button
             type="button"
             disabled={
-              exportando ||
-              partidos.length === 0
+              descargaDeshabilitada
             }
             onClick={alDescargar}
             className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-on-primary disabled:opacity-40"
@@ -1170,15 +1748,10 @@ function ModalPrevisualizacion({
 
       <LienzoPrevisualizacion
         titulo={titulo}
-
         idioma={idioma}
-
         partidos={partidos}
-
         fondo={fondo}
-
         altura={altura}
-
         pantallaCompleta
       />
     </dialog>
@@ -1191,15 +1764,10 @@ function ModalPrevisualizacion({
 
 export default function PrevisualizacionPublicacionPartidos({
   nombre,
-
   titulo,
-
   idioma,
-
   partidos,
-
   fondo,
-
   deshabilitado = false,
 }: Propiedades) {
   // ====================================================
@@ -1218,59 +1786,73 @@ export default function PrevisualizacionPublicacionPartidos({
 
   const [
     exportando,
-
     setExportando,
   ] = useState(false);
 
   const [
     progresoExportacion,
-
     setProgresoExportacion,
   ] = useState<string | null>(null);
 
   const [
     errorExportacion,
-
     setErrorExportacion,
   ] = useState<string | null>(null);
 
   const [
     mensajeExportacion,
-
     setMensajeExportacion,
   ] = useState<string | null>(null);
 
   const [
     calidad,
-
     setCalidad,
-  ] = useState<CalidadExportacion>("normal");
+  ] = useState<CalidadExportacion>(
+    "normal",
+  );
 
   const [
     pantallaCompleta,
-
     setPantallaCompleta,
   ] = useState(false);
+
+  /*
+   * Durante la exportación utilizamos
+   * una copia de los datos del proyecto.
+   *
+   * Así evitamos que una modificación
+   * del editor cambie el PNG mientras
+   * se está generando.
+   */
+
+  const [
+    datosExportacion,
+    setDatosExportacion,
+  ] = useState<DatosDiseno | null>(
+    null,
+  );
 
   // ====================================================
   // PARTIDOS VISIBLES
   // ====================================================
 
-  const partidosVisibles = useMemo(
-    () =>
-      [...partidos]
-        .filter(
-          (partido) =>
-            partido.visible &&
-            partido.estado !== "descansa",
-        )
-        .sort(
-          (primero, segundo) =>
-            primero.orden - segundo.orden,
-        ),
+  const partidosVisibles =
+    useMemo(
+      () =>
+        [...partidos]
+          .filter(
+            (partido) =>
+              partido.visible &&
+              partido.estado !== "descansa",
+          )
+          .sort(
+            (primero, segundo) =>
+              primero.orden -
+              segundo.orden,
+          ),
 
-    [partidos],
-  );
+      [partidos],
+    );
 
   const cantidadPartidos =
     partidosVisibles.length;
@@ -1283,9 +1865,7 @@ export default function PrevisualizacionPublicacionPartidos({
   const resolucion =
     calcularResolucionExportacion(
       ANCHO_PUBLICACION,
-
       altura,
-
       calidad,
     );
 
@@ -1295,24 +1875,42 @@ export default function PrevisualizacionPublicacionPartidos({
     cantidadPartidos === 0;
 
   // ====================================================
-  // LIMPIAR MENSAJES AL MODIFICAR EL DISEÑO
+  // DATOS DEL LIENZO DE EXPORTACIÓN
+  // ====================================================
+
+  const disenoExportacion =
+    datosExportacion ?? {
+      titulo,
+      idioma,
+      partidos: partidosVisibles,
+      fondo,
+    };
+
+  const alturaExportacion =
+    calcularAlturaPublicacion(
+      disenoExportacion.partidos.length,
+    );
+
+  // ====================================================
+  // LIMPIAR MENSAJES
   // ====================================================
 
   useEffect(() => {
-    setMensajeExportacion(null);
+    if (
+      exportandoRef.current
+    ) {
+      return;
+    }
 
     setErrorExportacion(null);
+
+    setMensajeExportacion(null);
   }, [
     nombre,
-
     titulo,
-
     idioma,
-
     partidos,
-
     fondo,
-
     calidad,
   ]);
 
@@ -1323,22 +1921,9 @@ export default function PrevisualizacionPublicacionPartidos({
   async function descargarPublicacion() {
     if (
       deshabilitado ||
-
       exportandoRef.current ||
-
       cantidadPartidos === 0
     ) {
-      return;
-    }
-
-    const elemento =
-      imagenExportacionRef.current;
-
-    if (!elemento) {
-      setErrorExportacion(
-        "No se ha podido preparar el diseño para exportarlo.",
-      );
-
       return;
     }
 
@@ -1350,22 +1935,76 @@ export default function PrevisualizacionPublicacionPartidos({
 
     setMensajeExportacion(null);
 
+    setProgresoExportacion(
+      "Preparando el diseño...",
+    );
+
+    /*
+     * Guardamos una instantánea del
+     * proyecto antes de exportar.
+     */
+
+    const instantanea: DatosDiseno = {
+      titulo,
+
+      idioma,
+
+      fondo,
+
+      partidos: structuredClone(
+        partidosVisibles,
+      ),
+    };
+
+    const nombreArchivo =
+      `${normalizarNombreArchivo(nombre)}.png`;
+
+    const calidadSeleccionada =
+      calidad;
+
+    const alto =
+      calcularAlturaPublicacion(
+        instantanea.partidos.length,
+      );
+
     try {
+      setDatosExportacion(
+        instantanea,
+      );
+
+      await esperarRenderizado();
+
+      const elemento =
+        imagenExportacionRef.current;
+
+      if (!elemento) {
+        throw new Error(
+          "No se ha podido preparar el lienzo de exportación.",
+        );
+      }
+
       const resultado =
         await generarImagenPng(
           elemento,
 
           ANCHO_PUBLICACION,
 
-          altura,
+          alto,
 
-          calidad,
+          calidadSeleccionada,
+
+          instantanea.partidos,
 
           setProgresoExportacion,
         );
 
-      const nombreArchivo =
-        `${normalizarNombreArchivo(nombre)}.png`;
+      if (!resultado) {
+        setMensajeExportacion(
+          "Descarga cancelada para revisar los escudos.",
+        );
+
+        return;
+      }
 
       setProgresoExportacion(
         "Preparando descarga...",
@@ -1373,7 +2012,6 @@ export default function PrevisualizacionPublicacionPartidos({
 
       descargarArchivo(
         resultado.archivo,
-
         nombreArchivo,
       );
 
@@ -1382,20 +2020,21 @@ export default function PrevisualizacionPublicacionPartidos({
       );
     } catch (error) {
       console.error(
-        "[PUBLICACIONES] Error exportando PNG:",
-
+        "[PUBLICACIONES] Error durante la exportación:",
         error,
       );
 
       setErrorExportacion(
         error instanceof Error
           ? error.message
-          : "No se ha podido generar la imagen. Comprueba los recursos gráficos y vuelve a intentarlo.",
+          : "No se ha podido generar la publicación PNG.",
       );
     } finally {
       exportandoRef.current = false;
 
       setExportando(false);
+
+      setDatosExportacion(null);
 
       setProgresoExportacion(null);
     }
@@ -1408,9 +2047,7 @@ export default function PrevisualizacionPublicacionPartidos({
   return (
     <section className="min-w-0 overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-lowest shadow-sm">
 
-      {/* ===============================================
-          CABECERA
-      =============================================== */}
+      {/* CABECERA */}
 
       <header className="border-b border-outline-variant/50 p-4 sm:p-5">
 
@@ -1422,15 +2059,15 @@ export default function PrevisualizacionPublicacionPartidos({
             </h2>
 
             <p className="mt-1 text-xs text-on-surface-variant">
-              El diseño se actualiza automáticamente
-              al modificar los partidos.
+              El diseño se actualiza al modificar
+              los partidos del proyecto.
             </p>
           </div>
 
           <button
             type="button"
-            title="Abrir previsualización ampliada"
-            aria-label="Abrir previsualización ampliada"
+            title="Ampliar previsualización"
+            aria-label="Ampliar previsualización"
             onClick={() =>
               setPantallaCompleta(true)
             }
@@ -1482,36 +2119,29 @@ export default function PrevisualizacionPublicacionPartidos({
         </div>
       </header>
 
-      {/* ===============================================
-          LIENZO DE PREVISUALIZACIÓN
-      =============================================== */}
+      {/* PREVISUALIZACIÓN */}
 
       <LienzoPrevisualizacion
         titulo={titulo}
-
         idioma={idioma}
-
         partidos={partidosVisibles}
-
         fondo={fondo}
-
         altura={altura}
       />
 
-      {/* ===============================================
-          CONFIGURACIÓN DE EXPORTACIÓN
-      =============================================== */}
+      {/* CONFIGURACIÓN DE EXPORTACIÓN */}
 
       <div className="space-y-4 border-t border-outline-variant/50 p-4 sm:p-5">
 
         <div>
+
           <h3 className="text-sm font-bold text-on-surface">
             Exportar publicación
           </h3>
 
           <p className="mt-1 text-xs text-on-surface-variant">
-            Se descargarán todos los partidos visibles
-            en una única imagen.
+            Todos los partidos visibles se
+            descargarán en una única imagen.
           </p>
         </div>
 
@@ -1525,71 +2155,63 @@ export default function PrevisualizacionPublicacionPartidos({
 
           <div className="grid grid-cols-2 gap-2">
 
-            <button
-              type="button"
-              aria-pressed={
-                calidad === "normal"
-              }
-              onClick={() =>
-                setCalidad("normal")
-              }
-              className={`rounded-xl border p-3 text-left transition ${
-                calidad === "normal"
-                  ? "border-primary bg-primary-container/50"
-                  : "border-outline-variant bg-surface-container-low"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
+            {(
+              [
+                {
+                  valor: "normal",
 
-                <span className="text-sm font-bold text-on-surface">
-                  Original
-                </span>
+                  nombre: "Original",
 
-                {calidad === "normal" && (
-                  <Icono
-                    nombre="check"
-                    clase="h-4 w-4 text-primary"
-                  />
-                )}
-              </div>
+                  descripcion:
+                    "1080 px de ancho",
+                },
 
-              <p className="mt-1 text-[11px] text-on-surface-variant">
-                1080 px de ancho*
-              </p>
-            </button>
+                {
+                  valor: "alta",
 
-            <button
-              type="button"
-              aria-pressed={
-                calidad === "alta"
-              }
-              onClick={() =>
-                setCalidad("alta")
-              }
-              className={`rounded-xl border p-3 text-left transition ${
-                calidad === "alta"
-                  ? "border-primary bg-primary-container/50"
-                  : "border-outline-variant bg-surface-container-low"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
+                  nombre: "Alta calidad",
 
-                <span className="text-sm font-bold text-on-surface">
-                  Alta calidad
-                </span>
+                  descripcion:
+                    "Hasta 2160 px de ancho",
+                },
+              ] as const
+            ).map((opcion) => (
+              <button
+                key={opcion.valor}
+                type="button"
+                aria-pressed={
+                  calidad === opcion.valor
+                }
+                onClick={() =>
+                  setCalidad(
+                    opcion.valor,
+                  )
+                }
+                className={`rounded-xl border p-3 text-left transition ${
+                  calidad === opcion.valor
+                    ? "border-primary bg-primary-container/50"
+                    : "border-outline-variant bg-surface-container-low"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
 
-                {calidad === "alta" && (
-                  <Icono
-                    nombre="check"
-                    clase="h-4 w-4 text-primary"
-                  />
-                )}
-              </div>
+                  <span className="text-sm font-bold text-on-surface">
+                    {opcion.nombre}
+                  </span>
 
-              <p className="mt-1 text-[11px] text-on-surface-variant">
-                Hasta 2160 px de ancho
-              </p>
-            </button>
+                  {calidad === opcion.valor && (
+                    <Icono
+                      nombre="check"
+                      clase="h-4 w-4 text-primary"
+                    />
+                  )}
+                </div>
+
+                <p className="mt-1 text-[11px] text-on-surface-variant">
+                  {opcion.descripcion}
+                </p>
+              </button>
+            ))}
           </div>
         </fieldset>
 
@@ -1618,8 +2240,11 @@ export default function PrevisualizacionPublicacionPartidos({
 
               <dd className="font-bold tabular-nums text-on-surface">
                 {formatearNumero(resolucion.ancho)}
+
                 {" × "}
+
                 {formatearNumero(resolucion.alto)}
+
                 {" px"}
               </dd>
             </div>
@@ -1638,7 +2263,7 @@ export default function PrevisualizacionPublicacionPartidos({
             <div className="flex items-center justify-between gap-3">
 
               <dt className="text-on-surface-variant">
-                Número de imágenes
+                Número de archivos
               </dt>
 
               <dd className="font-bold text-primary">
@@ -1659,16 +2284,16 @@ export default function PrevisualizacionPublicacionPartidos({
             />
 
             <div>
+
               <p className="text-xs font-bold text-on-surface">
                 Resolución adaptada
               </p>
 
               <p className="mt-1 text-[11px] leading-5 text-on-surface-variant">
-                La publicación contiene muchos partidos.
-                Se ha ajustado la resolución prevista
-                para reducir el riesgo de superar los
-                límites de exportación del navegador.
-                Se conservará una única imagen.
+                La resolución se ha ajustado para
+                reducir el riesgo de superar los
+                límites de memoria del navegador.
+                Se mantendrá una única imagen.
               </p>
             </div>
           </div>
@@ -1679,11 +2304,11 @@ export default function PrevisualizacionPublicacionPartidos({
         {cantidadPartidos === 0 && (
           <div className="rounded-xl border border-outline-variant/50 bg-surface-container-low p-3 text-xs leading-5 text-on-surface-variant">
             Añade o muestra al menos un partido
-            para poder descargar la publicación.
+            para descargar la publicación.
           </div>
         )}
 
-        {/* ERROR DE EXPORTACIÓN */}
+        {/* ERROR */}
 
         {errorExportacion && (
           <div
@@ -1695,19 +2320,21 @@ export default function PrevisualizacionPublicacionPartidos({
               clase="mt-0.5 h-4 w-4 shrink-0"
             />
 
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
 
               <p className="text-xs font-bold">
                 Error de exportación
               </p>
 
-              <p className="mt-1 text-xs leading-5">
+              <p className="mt-1 break-words text-xs leading-5">
                 {errorExportacion}
               </p>
 
               <button
                 type="button"
-                disabled={descargaDeshabilitada}
+                disabled={
+                  descargaDeshabilitada
+                }
                 onClick={() => {
                   void descargarPublicacion();
                 }}
@@ -1719,7 +2346,7 @@ export default function PrevisualizacionPublicacionPartidos({
           </div>
         )}
 
-        {/* EXPORTACIÓN COMPLETADA */}
+        {/* RESULTADO */}
 
         {mensajeExportacion && (
           <div
@@ -1727,7 +2354,7 @@ export default function PrevisualizacionPublicacionPartidos({
             className="flex items-start gap-2 rounded-xl border border-primary/20 bg-primary-container/40 p-3"
           >
             <Icono
-              nombre="check"
+              nombre="imagen"
               clase="mt-0.5 h-4 w-4 shrink-0 text-primary"
             />
 
@@ -1761,18 +2388,20 @@ export default function PrevisualizacionPublicacionPartidos({
           </div>
         )}
 
-        {/* BOTÓN PRINCIPAL */}
+        {/* DESCARGAR */}
 
         <button
           type="button"
-          disabled={descargaDeshabilitada}
+          disabled={
+            descargaDeshabilitada
+          }
           onClick={() => {
             void descargarPublicacion();
           }}
           className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-bold text-on-primary transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {exportando ? (
-            <IndicadorCarga clase="h-5 w-5" />
+            <IndicadorCarga />
           ) : (
             <Icono nombre="descargar" />
           )}
@@ -1783,22 +2412,14 @@ export default function PrevisualizacionPublicacionPartidos({
         </button>
 
         <p className="text-center text-[10px] leading-4 text-on-surface-variant">
-          *La resolución puede ajustarse en
-          publicaciones especialmente largas.
           El zoom de la previsualización no
           afecta a la calidad de descarga.
+          Se comprobarán los recursos gráficos
+          antes de generar la imagen.
         </p>
       </div>
 
-      {/* ===============================================
-          LIENZO REAL PARA EXPORTACIÓN
-
-          Se mantiene fuera de la pantalla, pero
-          completamente renderizado.
-
-          No utilizar display: none ni visibility:
-          hidden, porque impedirían su exportación.
-      =============================================== */}
+      {/* LIENZO DE EXPORTACIÓN */}
 
       <div
         aria-hidden="true"
@@ -1808,25 +2429,31 @@ export default function PrevisualizacionPublicacionPartidos({
             ANCHO_PUBLICACION,
 
           height:
-            altura,
+            alturaExportacion,
         }}
       >
         <PaginaPublicacionPartidos
           ref={imagenExportacionRef}
 
-          titulo={titulo}
+          titulo={
+            disenoExportacion.titulo
+          }
 
-          idioma={idioma}
+          idioma={
+            disenoExportacion.idioma
+          }
 
-          partidos={partidosVisibles}
+          partidos={
+            disenoExportacion.partidos
+          }
 
-          fondo={fondo}
+          fondo={
+            disenoExportacion.fondo
+          }
         />
       </div>
 
-      {/* ===============================================
-          PANTALLA COMPLETA
-      =============================================== */}
+      {/* PREVISUALIZACIÓN AMPLIADA */}
 
       {pantallaCompleta && (
         <ModalPrevisualizacion
@@ -1842,9 +2469,10 @@ export default function PrevisualizacionPublicacionPartidos({
 
           altura={altura}
 
-          exportando={
-            exportando ||
-            deshabilitado
+          exportando={exportando}
+
+          descargaDeshabilitada={
+            descargaDeshabilitada
           }
 
           alCerrar={() =>
