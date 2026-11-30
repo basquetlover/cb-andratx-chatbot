@@ -11,16 +11,35 @@ const DOMINIO = "cbandratx.es";
 
 const URL_WEB = `https://${DOMINIO}`;
 
-const URL_CALENDARIO = `${URL_WEB}/calendario`;
+const URL_CALENDARIO =
+  `${URL_WEB}/calendario`;
 
 const URL_SUSCRIPCIONES =
   `${URL_CALENDARIO}/suscripciones`;
 
 const ZONA_HORARIA = "Europe/Madrid";
 
-const NOMBRE_CALENDARIO = "C.B. Andratx · Partidos";
+const NOMBRE_CALENDARIO =
+  "C.B. Andratx · Partidos";
+
+// Duración orientativa de cada partido.
+// No corresponde a una hora oficial de finalización.
+
+const DURACION_PARTIDO_MINUTOS = 90;
 
 const CODIFICADOR = new TextEncoder();
+
+const FORMATEADOR_MADRID =
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: ZONA_HORARIA,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
 
 // ======================================================
 // TIPOS
@@ -34,18 +53,22 @@ export interface OpcionesCalendarioIcs {
   descripcion?: string;
 
   generadoEn?: Date;
+
+  duracionPartidoMinutos?: number;
 }
 
 // ======================================================
 // UTILIDADES DEL FORMATO ICS
 // ======================================================
 
-/**
- * Escapa los caracteres especiales utilizados
- * por el formato iCalendar.
- */
-function escaparTexto(valor: string): string {
+function escaparTexto(
+  valor: string,
+): string {
   return valor
+    .replace(
+      /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,
+      "",
+    )
     .replace(/\\/g, "\\\\")
     .replace(/\r\n|\r|\n/g, "\\n")
     .replace(/;/g, "\\;")
@@ -53,12 +76,14 @@ function escaparTexto(valor: string): string {
 }
 
 /**
- * Las líneas ICS no deben superar los 75 bytes.
+ * Divide las líneas largas respetando
+ * el límite de 75 bytes del formato ICS.
  *
- * Se cuentan bytes y no caracteres para respetar
- * los acentos y otros caracteres UTF-8.
+ * Se cuentan bytes UTF-8, no caracteres.
  */
-function plegarLinea(linea: string): string {
+function plegarLinea(
+  linea: string,
+): string {
   const partes: string[] = [];
 
   let fragmento = "";
@@ -66,7 +91,9 @@ function plegarLinea(linea: string): string {
 
   for (const caracter of linea) {
     const longitud =
-      CODIFICADOR.encode(caracter).length;
+      CODIFICADOR.encode(
+        caracter,
+      ).length;
 
     if (bytes + longitud > 75) {
       partes.push(fragmento);
@@ -84,21 +111,16 @@ function plegarLinea(linea: string): string {
   return partes.join("\r\n");
 }
 
-/**
- * Convierte una fecha ISO al formato ICS.
- *
- * 2026-12-12 -> 20261212
- */
+// ======================================================
+// FECHAS
+// ======================================================
+
 function convertirFechaIcs(
   fecha: string,
 ): string {
   return fecha.replace(/-/g, "");
 }
 
-/**
- * Convierte una fecha JavaScript
- * a una marca temporal UTC.
- */
 function convertirFechaUtcIcs(
   fecha: Date,
 ): string {
@@ -124,7 +146,8 @@ function validarFecha(
 
   return (
     Number.isFinite(valor.getTime()) &&
-    valor.toISOString().slice(0, 10) === fecha
+    valor.toISOString().slice(0, 10) ===
+      fecha
   );
 }
 
@@ -137,15 +160,22 @@ function normalizarHora(
 
   const coincidencia = hora
     .trim()
-    .match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    .match(
+      /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/,
+    );
 
   if (!coincidencia) {
     return null;
   }
 
-  const horas = Number(coincidencia[1]);
-  const minutos = Number(coincidencia[2]);
-  const segundos = Number(coincidencia[3] ?? 0);
+  const horas =
+    Number(coincidencia[1]);
+
+  const minutos =
+    Number(coincidencia[2]);
+
+  const segundos =
+    Number(coincidencia[3] ?? 0);
 
   if (
     horas > 23 ||
@@ -157,9 +187,11 @@ function normalizarHora(
 
   return [
     String(horas).padStart(2, "0"),
+
     String(minutos).padStart(2, "0"),
+
     String(segundos).padStart(2, "0"),
-  ].join("");
+  ].join(":");
 }
 
 function obtenerFechaSiguiente(
@@ -179,14 +211,157 @@ function obtenerFechaSiguiente(
 }
 
 // ======================================================
+// CONVERSIÓN DE EUROPE/MADRID A UTC
+// ======================================================
+
+/**
+ * Obtiene la diferencia entre la hora de Madrid
+ * y la hora UTC para una fecha determinada.
+ *
+ * Tiene en cuenta automáticamente los cambios
+ * de horario de invierno y verano.
+ */
+function obtenerDesfaseMadrid(
+  fecha: Date,
+): number {
+  const partes =
+    FORMATEADOR_MADRID.formatToParts(
+      fecha,
+    );
+
+  const valores = Object.fromEntries(
+    partes.map((parte) => [
+      parte.type,
+      parte.value,
+    ]),
+  );
+
+  const fechaRepresentada = Date.UTC(
+    Number(valores.year),
+
+    Number(valores.month) - 1,
+
+    Number(valores.day),
+
+    Number(valores.hour),
+
+    Number(valores.minute),
+
+    Number(valores.second),
+  );
+
+  const fechaOriginal =
+    Math.floor(
+      fecha.getTime() / 1000,
+    ) * 1000;
+
+  return (
+    fechaRepresentada -
+    fechaOriginal
+  );
+}
+
+/**
+ * Convierte una fecha y hora locales de Mallorca
+ * en una fecha UTC.
+ *
+ * No depende de la zona horaria del servidor.
+ */
+function convertirMadridAUtc(
+  fecha: string,
+  hora: string,
+): Date {
+  const fechaLocal = new Date(
+    `${fecha}T${hora}Z`,
+  );
+
+  if (
+    !Number.isFinite(
+      fechaLocal.getTime(),
+    )
+  ) {
+    throw new Error(
+      `Fecha u hora de partido no válida: ${fecha} ${hora}`,
+    );
+  }
+
+  const instanteLocal =
+    fechaLocal.getTime();
+
+  const desfases = [
+    ...new Set([
+      obtenerDesfaseMadrid(
+        new Date(
+          instanteLocal -
+          86400000,
+        ),
+      ),
+
+      obtenerDesfaseMadrid(
+        fechaLocal,
+      ),
+
+      obtenerDesfaseMadrid(
+        new Date(
+          instanteLocal +
+          86400000,
+        ),
+      ),
+    ]),
+  ];
+
+  const candidatos = desfases
+    .map(
+      (desfase) =>
+        new Date(
+          instanteLocal - desfase,
+        ),
+    )
+    .filter(
+      (candidato) =>
+        candidato.getTime() +
+          obtenerDesfaseMadrid(
+            candidato,
+          ) === instanteLocal,
+    )
+    .sort(
+      (a, b) =>
+        a.getTime() - b.getTime(),
+    );
+
+  if (candidatos.length === 0) {
+    throw new Error(
+      `La hora local ${fecha} ${hora} no existe en ${ZONA_HORARIA}.`,
+    );
+  }
+
+  // Si una hora se repite durante el cambio
+  // de horario de invierno, utilizamos
+  // la primera de las dos posibilidades.
+
+  return candidatos[0]!;
+}
+
+function sumarMinutos(
+  fecha: Date,
+  minutos: number,
+): Date {
+  return new Date(
+    fecha.getTime() +
+      minutos * 60 * 1000,
+  );
+}
+
+// ======================================================
 // IDENTIFICACIÓN DEL PARTIDO
 // ======================================================
 
 /**
- * El UID no depende de la fecha, hora o instalación.
+ * El UID debe mantenerse aunque se modifique
+ * la fecha, la hora o la instalación.
  *
- * Si cambia cualquiera de estos datos, el calendario
- * externo seguirá identificando el mismo partido.
+ * También debe coincidir entre diferentes
+ * tipos de suscripción.
  */
 function obtenerUid(
   partido: PartidoCombinado,
@@ -202,7 +377,9 @@ function obtenerTitulo(
     partido.visitante.nombre,
   ].join(" – ");
 
-  if (partido.estadoPortada === "aplazado") {
+  if (
+    partido.estadoPortada === "aplazado"
+  ) {
     return `[APLAZADO] ${titulo}`;
   }
 
@@ -213,8 +390,11 @@ function obtenerUbicacion(
   partido: PartidoCombinado,
 ): string | null {
   const valores = [
-    partido.ubicacion ?? partido.campo,
+    partido.ubicacion ??
+      partido.campo,
+
     partido.direccion,
+
     partido.localidad,
   ]
     .filter(
@@ -222,7 +402,9 @@ function obtenerUbicacion(
         typeof valor === "string" &&
         valor.trim().length > 0,
     )
-    .map((valor) => valor.trim());
+    .map(
+      (valor) => valor.trim(),
+    );
 
   const ubicacion = [
     ...new Set(valores),
@@ -237,6 +419,7 @@ function obtenerUbicacion(
 
 function obtenerDescripcion(
   partido: PartidoCombinado,
+  duracionMinutos: number,
 ): string {
   const lineas: string[] = [
     "Calendario oficial del C.B. Andratx",
@@ -270,7 +453,10 @@ function obtenerDescripcion(
         ? jornada
         : `Jornada: ${jornada}`,
     );
-  } else if (partido.jornada !== null) {
+
+  } else if (
+    typeof partido.jornada === "number"
+  ) {
     lineas.push(
       `Jornada: ${partido.jornada}`,
     );
@@ -283,23 +469,42 @@ function obtenerDescripcion(
   }
 
   if (partido.esEnCasa === true) {
-    lineas.push("Partido en casa");
-  } else if (partido.esEnCasa === false) {
-    lineas.push("Partido fuera de casa");
-  }
-
-  if (partido.estadoPortada === "aplazado") {
     lineas.push(
-      "",
-      "ESTADO: Partido aplazado.",
-      "Consulta la web del club para conocer las novedades.",
+      "Partido en casa",
+    );
+
+  } else if (
+    partido.esEnCasa === false
+  ) {
+    lineas.push(
+      "Partido fuera de casa",
     );
   }
 
-  if (!normalizarHora(partido.hora)) {
+  if (
+    partido.estadoPortada === "aplazado"
+  ) {
+    lineas.push(
+      "",
+      "ESTADO: Partido aplazado.",
+      "Consulta la web del club para conocer la nueva programación.",
+    );
+  }
+
+  const hora =
+    normalizarHora(partido.hora);
+
+  if (!hora) {
     lineas.push(
       "",
       "Horario pendiente de confirmar.",
+    );
+
+  } else {
+    lineas.push(
+      "",
+      `Duración orientativa: ${duracionMinutos} minutos.`,
+      "La hora de finalización es estimada.",
     );
   }
 
@@ -313,21 +518,21 @@ function obtenerDescripcion(
   if (partido.enlaceFbib) {
     lineas.push(
       "",
-      "Ficha del partido:",
+      "Ficha oficial del partido:",
       partido.enlaceFbib,
     );
   }
 
   lineas.push(
     "",
-    "INFORMACIÓN ACTUALIZADA",
+    "CALENDARIO OFICIAL",
     URL_CALENDARIO,
+
     "",
-    "Este evento forma parte de una suscripción automática al calendario del C.B. Andratx.",
-    "",
-    "Los cambios pueden tardar en aparecer dependiendo de la aplicación de calendario utilizada.",
-    "",
-    "Para modificaciones de última hora, consulta siempre la web oficial del club.",
+    "Este evento se actualiza automáticamente mediante una suscripción.",
+
+    "Los cambios pueden tardar en aparecer. Para modificaciones de última hora, consulta siempre la web del club.",
+
     "",
     "INFORMACIÓN Y CANCELACIÓN DE LA SUSCRIPCIÓN",
     URL_SUSCRIPCIONES,
@@ -337,80 +542,56 @@ function obtenerDescripcion(
 }
 
 // ======================================================
-// ZONA HORARIA
-// ======================================================
-
-/**
- * Define el horario de invierno y verano
- * de Europe/Madrid según las reglas vigentes.
- */
-function generarZonaHoraria(): string[] {
-  return [
-    "BEGIN:VTIMEZONE",
-
-    `TZID:${ZONA_HORARIA}`,
-    `X-LIC-LOCATION:${ZONA_HORARIA}`,
-
-    "BEGIN:DAYLIGHT",
-    "TZOFFSETFROM:+0100",
-    "TZOFFSETTO:+0200",
-    "TZNAME:CEST",
-    "DTSTART:19960331T020000",
-    "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU",
-    "END:DAYLIGHT",
-
-    "BEGIN:STANDARD",
-    "TZOFFSETFROM:+0200",
-    "TZOFFSETTO:+0100",
-    "TZNAME:CET",
-    "DTSTART:19961027T030000",
-    "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU",
-    "END:STANDARD",
-
-    "END:VTIMEZONE",
-  ];
-}
-
-// ======================================================
-// GENERACIÓN DE UN EVENTO
+// GENERACIÓN DE EVENTOS
 // ======================================================
 
 function generarEvento(
   partido: PartidoCombinado,
   generadoEn: Date,
+  duracionMinutos: number,
 ): string[] {
   if (!validarFecha(partido.fecha)) {
-    return [];
+    throw new Error(
+      `El partido ${partido.id} no tiene una fecha válida.`,
+    );
   }
 
-  const fecha = convertirFechaIcs(
-    partido.fecha,
-  );
+  const fecha =
+    convertirFechaIcs(
+      partido.fecha,
+    );
 
-  const hora = normalizarHora(
-    partido.hora,
-  );
+  const hora =
+    normalizarHora(
+      partido.hora,
+    );
 
-  const titulo = obtenerTitulo(
-    partido,
-  );
+  const titulo =
+    obtenerTitulo(partido);
 
-  const ubicacion = obtenerUbicacion(
-    partido,
-  );
+  const ubicacion =
+    obtenerUbicacion(partido);
 
-  const descripcion = obtenerDescripcion(
-    partido,
-  );
+  const descripcion =
+    obtenerDescripcion(
+      partido,
+      duracionMinutos,
+    );
 
   const lineas: string[] = [
     "BEGIN:VEVENT",
 
-    `UID:${escaparTexto(obtenerUid(partido))}`,
+    `UID:${escaparTexto(
+      obtenerUid(partido),
+    )}`,
 
-    `DTSTAMP:${convertirFechaUtcIcs(generadoEn)}`,
+    `DTSTAMP:${convertirFechaUtcIcs(
+      generadoEn,
+    )}`,
 
-    `SUMMARY:${escaparTexto(titulo)}`,
+    `SUMMARY:${escaparTexto(
+      titulo,
+    )}`,
   ];
 
   // --------------------------------------------------
@@ -418,19 +599,42 @@ function generarEvento(
   // --------------------------------------------------
 
   if (hora) {
-    lineas.push(
-      `DTSTART;TZID=${ZONA_HORARIA}:${fecha}T${hora}`,
-    );
-  } else {
-    // Si todavía no hay horario confirmado,
-    // se muestra como un evento de día completo.
+    const inicioUtc =
+      convertirMadridAUtc(
+        partido.fecha,
+        hora,
+      );
 
-    const fechaFin = convertirFechaIcs(
-      obtenerFechaSiguiente(partido.fecha),
+    const finUtc =
+      sumarMinutos(
+        inicioUtc,
+        duracionMinutos,
+      );
+
+    lineas.push(
+      `DTSTART:${convertirFechaUtcIcs(
+        inicioUtc,
+      )}`,
+
+      `DTEND:${convertirFechaUtcIcs(
+        finUtc,
+      )}`,
     );
+
+  } else {
+    // Si no conocemos la hora,
+    // se muestra como evento de día completo.
+
+    const fechaFin =
+      convertirFechaIcs(
+        obtenerFechaSiguiente(
+          partido.fecha,
+        ),
+      );
 
     lineas.push(
       `DTSTART;VALUE=DATE:${fecha}`,
+
       `DTEND;VALUE=DATE:${fechaFin}`,
     );
   }
@@ -441,7 +645,9 @@ function generarEvento(
 
   if (ubicacion) {
     lineas.push(
-      `LOCATION:${escaparTexto(ubicacion)}`,
+      `LOCATION:${escaparTexto(
+        ubicacion,
+      )}`,
     );
   }
 
@@ -450,7 +656,9 @@ function generarEvento(
   // --------------------------------------------------
 
   lineas.push(
-    `DESCRIPTION:${escaparTexto(descripcion)}`,
+    `DESCRIPTION:${escaparTexto(
+      descripcion,
+    )}`,
   );
 
   // --------------------------------------------------
@@ -464,17 +672,23 @@ function generarEvento(
     lineas.push(
       "STATUS:TENTATIVE",
     );
+
   } else {
     lineas.push(
       "STATUS:CONFIRMED",
     );
   }
 
-  // El calendario informa de los partidos
-  // sin bloquear la disponibilidad personal.
+  // --------------------------------------------------
+  // DISPONIBILIDAD Y PRIVACIDAD
+  // --------------------------------------------------
+
+  // Los partidos no bloquean la disponibilidad
+  // del usuario en su calendario personal.
 
   lineas.push(
     "TRANSP:TRANSPARENT",
+
     "CLASS:PUBLIC",
   );
 
@@ -484,7 +698,9 @@ function generarEvento(
 
   if (partido.categoria) {
     lineas.push(
-      `CATEGORIES:${escaparTexto(partido.categoria)}`,
+      `CATEGORIES:${escaparTexto(
+        partido.categoria,
+      )}`,
     );
   }
 
@@ -495,6 +711,10 @@ function generarEvento(
   lineas.push(
     `URL:${URL_CALENDARIO}`,
   );
+
+  // --------------------------------------------------
+  // CIERRE DEL EVENTO
+  // --------------------------------------------------
 
   lineas.push(
     "END:VEVENT",
@@ -512,11 +732,44 @@ export function generarCalendarioIcs(
 ): string {
   const {
     partidos,
+
     nombre = NOMBRE_CALENDARIO,
+
     descripcion =
       "Calendario oficial de partidos del C.B. Andratx",
+
     generadoEn = new Date(),
+
+    duracionPartidoMinutos =
+      DURACION_PARTIDO_MINUTOS,
+
   } = opciones;
+
+  // --------------------------------------------------
+  // VALIDAR CONFIGURACIÓN
+  // --------------------------------------------------
+
+  if (
+    !Number.isFinite(
+      generadoEn.getTime(),
+    )
+  ) {
+    throw new Error(
+      "La fecha de generación del calendario no es válida.",
+    );
+  }
+
+  if (
+    !Number.isInteger(
+      duracionPartidoMinutos,
+    ) ||
+    duracionPartidoMinutos <= 0 ||
+    duracionPartidoMinutos > 1440
+  ) {
+    throw new Error(
+      "La duración de los partidos no es válida.",
+    );
+  }
 
   // --------------------------------------------------
   // CABECERA DEL CALENDARIO
@@ -524,36 +777,35 @@ export function generarCalendarioIcs(
 
   const lineas: string[] = [
     "BEGIN:VCALENDAR",
+
     "VERSION:2.0",
 
     "PRODID:-//CB Andratx//Calendario Oficial//ES",
 
     "CALSCALE:GREGORIAN",
-    "METHOD:PUBLISH",
 
     `NAME:${escaparTexto(nombre)}`,
+
     `X-WR-CALNAME:${escaparTexto(nombre)}`,
 
-    `DESCRIPTION:${escaparTexto(descripcion)}`,
-    `X-WR-CALDESC:${escaparTexto(descripcion)}`,
+    `DESCRIPTION:${escaparTexto(
+      descripcion,
+    )}`,
+
+    `X-WR-CALDESC:${escaparTexto(
+      descripcion,
+    )}`,
 
     `X-WR-TIMEZONE:${ZONA_HORARIA}`,
 
     `URL:${URL_CALENDARIO}`,
 
-    // Intervalo de actualización recomendado.
-    // Cada aplicación decide si lo respeta.
+    `SOURCE:${URL_WEB}/api/calendario/partidos.ics`,
+
     "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+
     "X-PUBLISHED-TTL:PT1H",
   ];
-
-  // --------------------------------------------------
-  // ZONA HORARIA
-  // --------------------------------------------------
-
-  lineas.push(
-    ...generarZonaHoraria(),
-  );
 
   // --------------------------------------------------
   // ELIMINACIÓN DE DUPLICADOS
@@ -566,14 +818,18 @@ export function generarCalendarioIcs(
 
   for (const partido of partidos) {
     if (
-      partido.id &&
-      validarFecha(partido.fecha)
+      !partido.id ||
+      !validarFecha(partido.fecha)
     ) {
-      partidosPorId.set(
-        partido.id,
-        partido,
+      throw new Error(
+        `No se puede generar un evento válido para el partido ${partido.id || "desconocido"}.`,
       );
     }
+
+    partidosPorId.set(
+      partido.id,
+      partido,
+    );
   }
 
   // --------------------------------------------------
@@ -582,26 +838,31 @@ export function generarCalendarioIcs(
 
   const partidosOrdenados = [
     ...partidosPorId.values(),
-    ].sort(
+  ].sort(
     (a, b) =>
-        (a.fecha ?? "").localeCompare(
+      (a.fecha ?? "").localeCompare(
         b.fecha ?? "",
-        ) ||
-        (a.hora ?? "").localeCompare(
+      ) ||
+
+      (a.hora ?? "").localeCompare(
         b.hora ?? "",
-        ) ||
-        a.id.localeCompare(b.id),
-    );
+      ) ||
+
+      a.id.localeCompare(b.id),
+  );
 
   // --------------------------------------------------
   // GENERACIÓN DE PARTIDOS
   // --------------------------------------------------
 
-  for (const partido of partidosOrdenados) {
+  for (
+    const partido of partidosOrdenados
+  ) {
     lineas.push(
       ...generarEvento(
         partido,
         generadoEn,
+        duracionPartidoMinutos,
       ),
     );
   }
