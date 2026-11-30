@@ -8,19 +8,13 @@ import type {
 } from "@tipos/FbibEquipoPublico";
 
 /**
- * FUENTE ÚNICA DE PARTIDOS PÚBLICOS.
+ * Fuente única de partidos públicos.
  *
- * FBIB aporta todos sus partidos.
+ * FBIB aporta los partidos oficiales.
+ * Supabase aporta las correcciones y partidos propios.
  *
- * designaciones_partidos únicamente:
- * - Corrige partidos identificados por id_partido_fbib.
- * - Añade partidos con origen "cba".
- *
- * Una fila excluida NUNCA borra un partido
- * que siga existiendo en FBIB.
- *
- * La fecha efectiva se comprueba DESPUÉS
- * de aplicar las correcciones.
+ * El modo temporada está pensado para suscripciones ICS.
+ * El modo mensual conserva el funcionamiento de la web.
  */
 
 const CODIGO_POSTAL_CASA = "07150";
@@ -30,6 +24,12 @@ const TAMANIO_BLOQUE_IDS = 80;
 
 const ESCUDO_CBA = "/favicon.svg";
 const ID_CLUB_FBIB = "129";
+
+// Configuración de las consultas por temporada.
+
+const CONCURRENCIA_FBIB = 4;
+const REINTENTOS_FBIB = 2;
+const ESPERA_REINTENTO_FBIB = 500;
 
 // ======================================================
 // TIPOS PÚBLICOS
@@ -47,6 +47,10 @@ export type EstadoPartidoPortadaCombinado =
   | "finalizado"
   | "aplazado";
 
+export type ModoConsultaPartidos =
+  | "mensual"
+  | "temporada";
+
 export interface EquipoPartidosCombinados {
   id: string;
   nombre: string;
@@ -62,15 +66,7 @@ export interface PartidoCombinado
   numeroPartido: string | null;
   jornadaTexto: string | null;
 
-  /**
-   * CASA/FUERA por instalación.
-   *
-   * No depende de quién figura como
-   * equipo local o visitante.
-   *
-   * null = no se puede determinar
-   * con los datos disponibles.
-   */
+  // Casa o fuera según la instalación.
   esEnCasa: boolean | null;
 
   equiposIdsClub: string[];
@@ -91,11 +87,19 @@ export interface OpcionesPartidosCombinados {
   inicio: string;
   fin: string;
 
-  /**
-   * UUID interno de la tabla equipos.
-   * No es el identificador de la FBIB.
-   */
   equipoId?: string | null;
+
+  /**
+   * mensual: comportamiento habitual.
+   * temporada: consulta completa de cada equipo.
+   */
+  modoConsulta?: ModoConsultaPartidos;
+
+  /**
+   * Permite omitir las consultas adicionales
+   * de escudos cuando no son necesarios.
+   */
+  incluirEscudos?: boolean;
 }
 
 export interface ResultadoPartidosCombinados {
@@ -107,7 +111,7 @@ export interface ResultadoPartidosCombinados {
 }
 
 // ======================================================
-// TIPOS DE BASE DE DATOS
+// TIPOS INTERNOS
 // ======================================================
 
 interface FilaEquipo {
@@ -161,6 +165,33 @@ interface FbibEncontrado {
   datos: Registro;
 
   equiposIdsClub: Set<string>;
+}
+
+interface RespuestaEquipoFbib {
+  equipo: EquipoPartidosCombinados;
+  filas: unknown[];
+}
+
+type CacheEscudos = Map<
+  string,
+  Promise<{
+    local: string | null;
+    visitante: string | null;
+  }>
+>;
+
+// ======================================================
+// ERRORES
+// ======================================================
+
+export class ErrorConsultaFbibIncompleta
+  extends Error {
+  constructor(mensaje: string) {
+    super(mensaje);
+
+    this.name =
+      "ErrorConsultaFbibIncompleta";
+  }
 }
 
 // ======================================================
@@ -242,6 +273,204 @@ function coleccion(
   }
 
   return [];
+}
+
+/**
+ * En el modo temporada no debemos interpretar
+ * una respuesta desconocida como una lista vacía.
+ */
+function coleccionEstricta(
+  valor: unknown,
+): unknown[] {
+  if (Array.isArray(valor)) {
+    return valor;
+  }
+
+  const objeto = registro(valor);
+
+  if (objeto) {
+    for (const clave of [
+      "matches",
+      "data",
+      "results",
+    ]) {
+      const contenido =
+        objeto[clave];
+
+      if (Array.isArray(contenido)) {
+        return contenido;
+      }
+
+      const anidado =
+        registro(contenido);
+
+      if (anidado) {
+        const valores =
+          Object.values(anidado);
+
+        if (
+          valores.every((elemento) => {
+            const datos = registro(elemento);
+
+            return Boolean(
+              datos &&
+              obtenerIdPartidoFbib(datos),
+            );
+          })
+        ) {
+          return valores;
+        }
+      }
+    }
+  }
+
+  throw new Error(
+    "La FBIB ha devuelto una colección de partidos no válida.",
+  );
+}
+
+function obtenerIdPartidoFbib(
+  datos: Registro,
+): string | null {
+  return (
+    texto(datos.idMatch) ??
+    texto(datos.idMatchCall) ??
+    texto(datos.universallyid)
+  );
+}
+
+function esperar(
+  milisegundos: number,
+): Promise<void> {
+  return new Promise((resolver) => {
+    setTimeout(
+      resolver,
+      milisegundos,
+    );
+  });
+}
+
+// ======================================================
+// CONTROL DE CONCURRENCIA
+// ======================================================
+
+async function ejecutarConLimite<T, R>(
+  elementos: T[],
+  limite: number,
+  ejecutar: (
+    elemento: T,
+    indice: number,
+  ) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const resultados:
+    PromiseSettledResult<R>[] =
+      new Array(elementos.length);
+
+  let siguienteIndice = 0;
+
+  async function trabajador() {
+    while (
+      siguienteIndice < elementos.length
+    ) {
+      const indice =
+        siguienteIndice++;
+
+      try {
+        const valor = await ejecutar(
+          elementos[indice]!,
+          indice,
+        );
+
+        resultados[indice] = {
+          status: "fulfilled",
+          value: valor,
+        };
+
+      } catch (error) {
+        resultados[indice] = {
+          status: "rejected",
+          reason: error,
+        };
+      }
+    }
+  }
+
+  const cantidad = Math.min(
+    Math.max(1, limite),
+    elementos.length,
+  );
+
+  await Promise.all(
+    Array.from(
+      { length: cantidad },
+      () => trabajador(),
+    ),
+  );
+
+  return resultados;
+}
+
+// ======================================================
+// REINTENTOS FBIB
+// ======================================================
+
+async function consultarFbibConReintentos(
+  ruta: string,
+): Promise<unknown[]> {
+  let ultimoError: unknown = null;
+
+  for (
+    let intento = 0;
+    intento <= REINTENTOS_FBIB;
+    intento++
+  ) {
+    try {
+      const respuesta =
+        await obtenerDatosEsbFbib(
+          ruta,
+        );
+
+      const filas =
+        coleccionEstricta(respuesta);
+
+      for (const valor of filas) {
+        const datos = registro(valor);
+
+        if (
+          !datos ||
+          !obtenerIdPartidoFbib(datos)
+        ) {
+          throw new Error(
+            "La FBIB ha devuelto un partido sin identificador válido.",
+          );
+        }
+      }
+
+      return filas;
+
+    } catch (error) {
+      ultimoError = error;
+
+      if (intento < REINTENTOS_FBIB) {
+        const espera =
+          ESPERA_REINTENTO_FBIB *
+            Math.pow(2, intento) +
+          Math.floor(Math.random() * 250);
+
+        console.warn(
+          `[PARTIDOS COMBINADOS] Reintentando consulta FBIB (${intento + 1}/${REINTENTOS_FBIB}): ${ruta}`,
+        );
+
+        await esperar(espera);
+      }
+    }
+  }
+
+  throw ultimoError instanceof Error
+    ? ultimoError
+    : new Error(
+        "No se ha podido completar la consulta a la FBIB.",
+      );
 }
 
 // ======================================================
@@ -472,17 +701,6 @@ function obtenerPostalFbib(
   );
 }
 
-/**
- * La tabla instalaciones existente
- * no tiene un campo codigo_postal
- * confirmado.
- *
- * Se aprovechan direccion, localidad
- * y los nombres reconocibles.
- *
- * Si no se puede determinar la
- * ubicación, se devuelve null.
- */
 function casaDesdeInstalacion(
   instalacion: FilaInstalacion,
 ): boolean | null {
@@ -881,10 +1099,61 @@ async function leerGuardadosPorIdsFbib(
 }
 
 // ======================================================
-// CONSULTA FBIB
+// INCORPORAR PARTIDOS FBIB AL MAPA
 // ======================================================
 
-async function consultarFbib(
+function incorporarPartidosFbib(
+  partidos: Map<string, FbibEncontrado>,
+  respuesta: RespuestaEquipoFbib,
+  permitirSinFecha = false,
+): void {
+  for (const valor of respuesta.filas) {
+    const datos = registro(valor);
+
+    if (!datos) {
+      continue;
+    }
+
+    const id =
+      obtenerIdPartidoFbib(datos);
+
+    const fecha =
+      fechaHora(datos.matchDay).fecha;
+
+    if (
+      !id ||
+      (!fecha && !permitirSinFecha)
+    ) {
+      continue;
+    }
+
+    const participante =
+      respuesta.equipo.id;
+
+    const anterior =
+      partidos.get(id);
+
+    if (anterior) {
+      anterior.equiposIdsClub.add(
+        participante,
+      );
+
+    } else {
+      partidos.set(id, {
+        datos,
+
+        equiposIdsClub:
+          new Set([participante]),
+      });
+    }
+  }
+}
+
+// ======================================================
+// CONSULTA FBIB MENSUAL
+// ======================================================
+
+async function consultarFbibMensual(
   equipos: EquipoPartidosCombinados[],
   inicio: string,
   fin: string,
@@ -946,77 +1215,207 @@ async function consultarFbib(
       continue;
     }
 
-    for (
-      const valor of respuesta.value.filas
-    ) {
-      const datos = registro(valor);
-
-      if (!datos) {
-        continue;
-      }
-
-      const fecha = fechaHora(
-        datos.matchDay,
-      ).fecha;
-
-      /**
-       * NO filtramos todavía por fecha.
-       * Supabase podría haber cambiado
-       * el partido a otro día o mes.
-       */
-      const id =
-        texto(datos.idMatch) ??
-        texto(datos.idMatchCall) ??
-        texto(datos.universallyid);
-
-      if (!id || !fecha) {
-        continue;
-      }
-
-      const participante =
-        respuesta.value.equipo.id;
-
-      const anterior =
-        partidos.get(id);
-
-      if (anterior) {
-        anterior.equiposIdsClub.add(
-          participante,
-        );
-      } else {
-        partidos.set(
-          id,
-          {
-            datos,
-
-            equiposIdsClub:
-              new Set([
-                participante,
-              ]),
-          },
-        );
-      }
-    }
+    incorporarPartidosFbib(
+      partidos,
+      respuesta.value,
+    );
   }
 
   return partidos;
 }
 
 // ======================================================
-// PARTIDOS MOVIDOS DESDE OTROS MESES
+// CONSULTA FBIB POR TEMPORADA
 // ======================================================
 
-/**
- * Si un partido corregido entra
- * desde otro mes, intentamos recuperar
- * su ficha FBIB por temporada.
- *
- * Así conservamos marcadores,
- * escudos y estado.
- *
- * Si falla la consulta FBIB,
- * el partido guardado sigue apareciendo.
- */
+async function consultarFbibTemporada(
+  equipos: EquipoPartidosCombinados[],
+): Promise<
+  Map<string, FbibEncontrado>
+> {
+  const tiempoInicio = Date.now();
+
+  // Agrupamos los equipos por identificador FBIB
+  // para evitar peticiones duplicadas.
+
+  const equiposPorFbib = new Map<
+    string,
+    EquipoPartidosCombinados[]
+  >();
+
+  for (const equipo of equipos) {
+    if (!equipo.idEquipoFbib) {
+      continue;
+    }
+
+    const grupo =
+      equiposPorFbib.get(
+        equipo.idEquipoFbib,
+      ) ?? [];
+
+    grupo.push(equipo);
+
+    equiposPorFbib.set(
+      equipo.idEquipoFbib,
+      grupo,
+    );
+  }
+
+  const consultas =
+    [...equiposPorFbib.entries()];
+
+  console.info(
+    "[PARTIDOS COMBINADOS] Iniciando consulta por temporada",
+    {
+      equipos: equipos.length,
+      consultasFbib: consultas.length,
+      concurrencia: CONCURRENCIA_FBIB,
+    },
+  );
+
+  const respuestas =
+    await ejecutarConLimite(
+      consultas,
+      CONCURRENCIA_FBIB,
+
+      async ([idFbib, equiposGrupo]) => {
+        const ruta =
+          `/Match/getByTeamAllSeason/${
+            encodeURIComponent(idFbib)
+          }`;
+
+        const filas =
+          await consultarFbibConReintentos(
+            ruta,
+          );
+
+        return {
+          equipos: equiposGrupo,
+          filas,
+        };
+      },
+    );
+
+  const partidos = new Map<
+    string,
+    FbibEncontrado
+  >();
+
+  const equiposFallidos: string[] = [];
+
+  for (
+    let indice = 0;
+    indice < respuestas.length;
+    indice++
+  ) {
+    const respuesta =
+      respuestas[indice]!;
+
+    if (
+      respuesta.status === "rejected"
+    ) {
+      const consulta =
+        consultas[indice]!;
+
+      const nombres =
+        consulta[1].map(
+          (equipo) => equipo.nombre,
+        );
+
+      equiposFallidos.push(
+        ...nombres,
+      );
+
+      console.error(
+        "[PARTIDOS COMBINADOS] Consulta de temporada fallida:",
+        {
+          idEquipoFbib: consulta[0],
+          equipos: nombres,
+          error: respuesta.reason,
+        },
+      );
+
+      continue;
+    }
+
+    for (
+      const equipo of respuesta.value.equipos
+    ) {
+      incorporarPartidosFbib(
+        partidos,
+        {
+          equipo,
+          filas: respuesta.value.filas,
+        },
+
+        // Una corrección de Supabase puede aportar
+        // fecha a un partido todavía sin programar.
+        true,
+      );
+    }
+  }
+
+  // No devolvemos una temporada parcial cuando
+  // alguna consulta ha agotado sus reintentos.
+
+  if (equiposFallidos.length > 0) {
+    console.error(
+      "[PARTIDOS COMBINADOS] Consulta de temporada incompleta",
+      {
+        equiposFallidos,
+        partidosRecuperados: partidos.size,
+        duracionMs:
+          Date.now() - tiempoInicio,
+      },
+    );
+
+    throw new ErrorConsultaFbibIncompleta(
+      `No se han podido recuperar todos los equipos de la temporada. Equipos afectados: ${equiposFallidos.length}.`,
+    );
+  }
+
+  console.info(
+    "[PARTIDOS COMBINADOS] Consulta de temporada completada",
+    {
+      consultasFbib: consultas.length,
+      partidosRecuperados: partidos.size,
+      equiposFallidos: 0,
+      duracionMs:
+        Date.now() - tiempoInicio,
+    },
+  );
+
+  return partidos;
+}
+
+// ======================================================
+// SELECCIONAR MODO DE CONSULTA
+// ======================================================
+
+async function consultarFbib(
+  equipos: EquipoPartidosCombinados[],
+  inicio: string,
+  fin: string,
+  modo: ModoConsultaPartidos,
+): Promise<
+  Map<string, FbibEncontrado>
+> {
+  if (modo === "temporada") {
+    return consultarFbibTemporada(
+      equipos,
+    );
+  }
+
+  return consultarFbibMensual(
+    equipos,
+    inicio,
+    fin,
+  );
+}
+
+// ======================================================
+// PARTIDOS MOVIDOS DESDE OTROS MESES
+// ======================================================
 
 async function completarFbibDeOtroMes(
   encontrados: Map<
@@ -1113,20 +1512,13 @@ async function completarFbibDeOtroMes(
 
             const id =
               datos
-                ? (
-                    texto(
-                      datos.idMatch,
-                    ) ??
-                    texto(
-                      datos.idMatchCall,
-                    ) ??
-                    texto(
-                      datos.universallyid,
-                    )
+                ? obtenerIdPartidoFbib(
+                    datos,
                   )
                 : null;
 
             if (
+              !datos ||
               !id ||
               !ids.has(id)
             ) {
@@ -1140,11 +1532,12 @@ async function completarFbibDeOtroMes(
               anterior.equiposIdsClub.add(
                 equipoId,
               );
+
             } else {
               encontrados.set(
                 id,
                 {
-                  datos: datos!,
+                  datos,
 
                   equiposIdsClub:
                     new Set([
@@ -1154,6 +1547,7 @@ async function completarFbibDeOtroMes(
               );
             }
           }
+
         } catch (error) {
           console.error(
             `[PARTIDOS COMBINADOS] No se pudo recuperar la temporada FBIB de ${equipoId}:`,
@@ -1287,13 +1681,9 @@ async function convertirPartido(
 
   equipoSolicitadoId: string | null,
 
-  escudosCache: Map<
-    string,
-    Promise<{
-      local: string | null;
-      visitante: string | null;
-    }>
-  >,
+  escudosCache: CacheEscudos,
+
+  incluirEscudos: boolean,
 ): Promise<
   PartidoCombinado | null
 > {
@@ -1306,11 +1696,7 @@ async function convertirPartido(
     ) ??
     (
       raw
-        ? (
-            texto(raw.idMatch) ??
-            texto(raw.idMatchCall) ??
-            texto(raw.universallyid)
-          )
+        ? obtenerIdPartidoFbib(raw)
         : null
     );
 
@@ -1442,14 +1828,8 @@ async function convertirPartido(
         ) ?? null
       : null;
 
-  /**
-   * Si se ha seleccionado una instalación
-   * en Supabase, prevalece sobre la FBIB.
-   *
-   * No debemos reutilizar el código postal
-   * original cuando se ha cambiado
-   * la instalación.
-   */
+  // La instalación corregida en Supabase prevalece.
+
   const codigoPostal =
     instalacion
       ? (
@@ -1538,106 +1918,116 @@ async function convertirPartido(
   // ESCUDOS
   // --------------------------------------------------
 
-  let escudoLocal =
-    normalizarImagen(
-      raw?.localClubLogo,
-    );
+  let escudoLocal: string | null = null;
 
-  let escudoVisitante =
-    normalizarImagen(
-      raw?.visitorClubLogo,
-    );
+  let escudoVisitante: string | null = null;
 
-  if (
-    raw &&
-    idLocal &&
-    idVisitante &&
-    (
-      !escudoLocal ||
-      !escudoVisitante
-    )
-  ) {
-    const clave =
-      `${idLocal}:${idVisitante}`;
+  // El calendario ICS no necesita escudos.
+  // Evitamos tanto su procesamiento como
+  // cualquier petición adicional a la FBIB.
 
-    let promesa =
-      escudosCache.get(
-        clave,
+  if (incluirEscudos) {
+    escudoLocal =
+      normalizarImagen(
+        raw?.localClubLogo,
       );
 
-    if (!promesa) {
-      promesa =
-        obtenerEscudosEquiposFbib(
-          idLocal,
-          idVisitante,
+    escudoVisitante =
+      normalizarImagen(
+        raw?.visitorClubLogo,
+      );
+
+    if (
+      raw &&
+      idLocal &&
+      idVisitante &&
+      (
+        !escudoLocal ||
+        !escudoVisitante
+      )
+    ) {
+      const clave =
+        `${idLocal}:${idVisitante}`;
+
+      let promesa =
+        escudosCache.get(
+          clave,
         );
 
-      escudosCache.set(
-        clave,
-        promesa,
-      );
+      if (!promesa) {
+        promesa =
+          obtenerEscudosEquiposFbib(
+            idLocal,
+            idVisitante,
+          );
+
+        escudosCache.set(
+          clave,
+          promesa,
+        );
+      }
+
+      const extra =
+        await promesa;
+
+      escudoLocal ??=
+        extra.local;
+
+      escudoVisitante ??=
+        extra.visitante;
     }
 
-    const extra =
-      await promesa;
+    const esClubLocal =
+      (
+        idLocal &&
+        equipos.some(
+          (e) =>
+            e.idEquipoFbib ===
+            idLocal,
+        )
+      ) ||
+      texto(
+        raw?.idLocalClub,
+      ) === ID_CLUB_FBIB ||
+      !!(
+        equipo &&
+        normalizar(
+          localNombre,
+        ) === normalizar(
+          equipo.nombre,
+        )
+      );
 
-    escudoLocal ??=
-      extra.local;
+    const esClubVisitante =
+      (
+        idVisitante &&
+        equipos.some(
+          (e) =>
+            e.idEquipoFbib ===
+            idVisitante,
+        )
+      ) ||
+      texto(
+        raw?.idVisitorClub,
+      ) === ID_CLUB_FBIB ||
+      !!(
+        equipo &&
+        normalizar(
+          visitanteNombre,
+        ) === normalizar(
+          equipo.nombre,
+        )
+      );
 
-    escudoVisitante ??=
-      extra.visitante;
-  }
+    if (esClubLocal) {
+      escudoLocal ??=
+        ESCUDO_CBA;
+    }
 
-  const esClubLocal =
-    (
-      idLocal &&
-      equipos.some(
-        (e) =>
-          e.idEquipoFbib ===
-          idLocal,
-      )
-    ) ||
-    texto(
-      raw?.idLocalClub,
-    ) === ID_CLUB_FBIB ||
-    !!(
-      equipo &&
-      normalizar(
-        localNombre,
-      ) === normalizar(
-        equipo.nombre,
-      )
-    );
-
-  const esClubVisitante =
-    (
-      idVisitante &&
-      equipos.some(
-        (e) =>
-          e.idEquipoFbib ===
-          idVisitante,
-      )
-    ) ||
-    texto(
-      raw?.idVisitorClub,
-    ) === ID_CLUB_FBIB ||
-    !!(
-      equipo &&
-      normalizar(
-        visitanteNombre,
-      ) === normalizar(
-        equipo.nombre,
-      )
-    );
-
-  if (esClubLocal) {
-    escudoLocal ??=
-      ESCUDO_CBA;
-  }
-
-  if (esClubVisitante) {
-    escudoVisitante ??=
-      ESCUDO_CBA;
+    if (esClubVisitante) {
+      escudoVisitante ??=
+        ESCUDO_CBA;
+    }
   }
 
   // --------------------------------------------------
@@ -1700,14 +2090,6 @@ async function convertirPartido(
         ? "finalizado"
         : "pendiente",
 
-    /**
-     * La posición real en el encuentro
-     * se conserva para las tarjetas
-     * de equipo y el resultado.
-     *
-     * NO se utiliza para decidir
-     * CASA/FUERA.
-     */
     posicionEquipo:
       posicionEquipo(
         idLocal,
@@ -1818,6 +2200,8 @@ async function convertirPartido(
 export async function obtenerPartidosCombinados(
   opciones: OpcionesPartidosCombinados,
 ): Promise<ResultadoPartidosCombinados> {
+  const tiempoInicio = Date.now();
+
   const inicio =
     opciones.inicio.trim();
 
@@ -1827,6 +2211,14 @@ export async function obtenerPartidosCombinados(
   const equipoSolicitadoId =
     opciones.equipoId?.trim() ||
     null;
+
+  const modoConsulta =
+    opciones.modoConsulta ??
+    "mensual";
+
+  const incluirEscudos =
+    opciones.incluirEscudos ??
+    (modoConsulta === "mensual");
 
   // --------------------------------------------------
   // 1. VALIDACIONES
@@ -1850,6 +2242,15 @@ export async function obtenerPartidosCombinados(
   ) {
     throw new Error(
       "El identificador del equipo no es válido.",
+    );
+  }
+
+  if (
+    modoConsulta !== "mensual" &&
+    modoConsulta !== "temporada"
+  ) {
+    throw new Error(
+      "El modo de consulta de partidos no es válido.",
     );
   }
 
@@ -1898,6 +2299,7 @@ export async function obtenerPartidosCombinados(
       equipos,
       inicio,
       fin,
+      modoConsulta,
     ),
 
     leerGuardadosPorFecha(
@@ -1911,19 +2313,9 @@ export async function obtenerPartidosCombinados(
   // 4. CORRECCIONES POR ID FBIB
   // --------------------------------------------------
 
-  /**
-   * Esta consulta es imprescindible.
-   *
-   * Ejemplo:
-   *
-   * FBIB: partido el 31 de octubre.
-   * DB: corregido al 1 de noviembre.
-   *
-   * Al consultar octubre encontramos
-   * el partido FBIB, pero debemos buscar
-   * su corrección aunque la fecha de DB
-   * ya sea noviembre.
-   */
+  // Buscamos las correcciones aunque hayan movido
+  // el partido fuera del rango original.
+
   const guardadosPorId =
     await leerGuardadosPorIdsFbib(
       temporadaId,
@@ -1965,11 +2357,17 @@ export async function obtenerPartidosCombinados(
   // 5. FBIB DE PARTIDOS MOVIDOS DE MES
   // --------------------------------------------------
 
-  await completarFbibDeOtroMes(
-    fbibEncontrados,
-    guardadosPorFecha,
-    equiposPorId,
-  );
+  // Solo es necesario en el modo mensual.
+  // En el modo temporada ya hemos consultado
+  // todos los partidos de cada equipo.
+
+  if (modoConsulta === "mensual") {
+    await completarFbibDeOtroMes(
+      fbibEncontrados,
+      guardadosPorFecha,
+      equiposPorId,
+    );
+  }
 
   // --------------------------------------------------
   // 6. MAPA DE CORRECCIONES
@@ -2018,14 +2416,8 @@ export async function obtenerPartidosCombinados(
       ),
     );
 
-  const cacheEscudos =
-    new Map<
-      string,
-      Promise<{
-        local: string | null;
-        visitante: string | null;
-      }>
-    >();
+  const cacheEscudos: CacheEscudos =
+    new Map();
 
   // --------------------------------------------------
   // 8. TODOS LOS PARTIDOS FBIB
@@ -2057,6 +2449,7 @@ export async function obtenerPartidosCombinados(
         instalaciones,
         equipoSolicitadoId,
         cacheEscudos,
+        incluirEscudos,
       ),
     );
   }
@@ -2078,10 +2471,8 @@ export async function obtenerPartidosCombinados(
       continue;
     }
 
-    /**
-     * Si el partido FBIB ya se procesó,
-     * no se vuelve a insertar.
-     */
+    // Evitar duplicados de partidos FBIB.
+
     if (
       fila.origen === "fbib" &&
       texto(
@@ -2096,14 +2487,6 @@ export async function obtenerPartidosCombinados(
       continue;
     }
 
-    /**
-     * Los partidos CBA se añaden.
-     *
-     * Los FBIB guardados cuyo original
-     * no se ha podido consultar también
-     * aparecen, siempre que no estén
-     * marcados como excluidos.
-     */
     tareas.push(
       convertirPartido(
         fila.origen,
@@ -2116,6 +2499,7 @@ export async function obtenerPartidosCombinados(
         instalaciones,
         equipoSolicitadoId,
         cacheEscudos,
+        incluirEscudos,
       ),
     );
   }
@@ -2171,7 +2555,47 @@ export async function obtenerPartidosCombinados(
   );
 
   // --------------------------------------------------
-  // 12. RESPUESTA
+  // 12. REGISTRO DE DIAGNÓSTICO
+  // --------------------------------------------------
+
+  if (modoConsulta === "temporada") {
+    console.info(
+      "[PARTIDOS COMBINADOS] Temporada procesada correctamente",
+      {
+        temporadaId,
+        inicio,
+        fin,
+
+        equipos: equipos.length,
+
+        partidosFbibRecuperados:
+          fbibEncontrados.size,
+
+        registrosGuardados:
+          guardados.length,
+
+        correcciones:
+          correcciones.size,
+
+        partidosFinales:
+          partidos.length,
+
+        partidosCba:
+          partidos.filter(
+            (partido) =>
+              partido.origen === "cba",
+          ).length,
+
+        incluirEscudos,
+
+        duracionMs:
+          Date.now() - tiempoInicio,
+      },
+    );
+  }
+
+  // --------------------------------------------------
+  // 13. RESPUESTA
   // --------------------------------------------------
 
   return {

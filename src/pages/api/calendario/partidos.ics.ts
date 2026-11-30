@@ -3,6 +3,7 @@ import type { APIRoute } from "astro";
 
 import {
   obtenerPartidosCombinados,
+  ErrorConsultaFbibIncompleta,
 } from "@servicios/backend/partidos/obtenerPartidosCombinados";
 
 import {
@@ -25,39 +26,59 @@ const ZONA_HORARIA = "Europe/Madrid";
 
 const MES_INICIO_TEMPORADA = 8;
 
+const SEGUNDOS_CACHE_NAVEGADOR = 300;
+
+const SEGUNDOS_CACHE_VERCEL = 900;
+
+const SEGUNDOS_REVALIDACION = 300;
+
+const SEGUNDOS_REINTENTO = 300;
+
 // ======================================================
 // CABECERAS
 // ======================================================
 
 const cabecerasCalendario: HeadersInit = {
-  "Content-Type": "text/calendar; charset=utf-8",
+  "Content-Type":
+    "text/calendar; charset=utf-8",
 
   "Content-Disposition":
     'inline; filename="cbandratx-partidos.ics"',
 
   "Cache-Control":
-    "public, max-age=300",
+    `public, max-age=${SEGUNDOS_CACHE_NAVEGADOR}`,
 
   "Vercel-CDN-Cache-Control":
-    "public, s-maxage=900, stale-while-revalidate=300",
+    `public, s-maxage=${SEGUNDOS_CACHE_VERCEL}, stale-while-revalidate=${SEGUNDOS_REVALIDACION}`,
 
-  "X-Content-Type-Options": "nosniff",
+  "X-Content-Type-Options":
+    "nosniff",
 
-  "X-Robots-Tag": "noindex, nofollow",
+  "X-Robots-Tag":
+    "noindex, nofollow",
 
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin":
+    "*",
 };
 
 const cabecerasError: HeadersInit = {
-  "Content-Type": "text/plain; charset=utf-8",
+  "Content-Type":
+    "text/plain; charset=utf-8",
 
-  "Cache-Control": "no-store",
+  "Cache-Control":
+    "no-store",
 
-  "X-Content-Type-Options": "nosniff",
+  "Vercel-CDN-Cache-Control":
+    "no-store",
 
-  "X-Robots-Tag": "noindex, nofollow",
+  "X-Content-Type-Options":
+    "nosniff",
 
-  "Access-Control-Allow-Origin": "*",
+  "X-Robots-Tag":
+    "noindex, nofollow",
+
+  "Access-Control-Allow-Origin":
+    "*",
 };
 
 // ======================================================
@@ -77,33 +98,21 @@ function obtenerFechaActualMadrid(): {
     },
   ).formatToParts(new Date());
 
-  const anio = Number(
-    partes.find(
-      (parte) => parte.type === "year",
-    )?.value,
-  );
-
-  const mes = Number(
-    partes.find(
-      (parte) => parte.type === "month",
-    )?.value,
-  );
-
   return {
-    anio,
-    mes,
+    anio: Number(
+      partes.find(
+        (parte) => parte.type === "year",
+      )?.value,
+    ),
+
+    mes: Number(
+      partes.find(
+        (parte) => parte.type === "month",
+      )?.value,
+    ),
   };
 }
 
-/**
- * Obtiene el rango completo de la temporada.
- *
- * Ejemplo:
- *
- * Temporada 2026/27
- * Inicio: 2026-08-01
- * Fin:    2027-07-31
- */
 function obtenerRangoTemporada(): {
   inicio: string;
   fin: string;
@@ -118,7 +127,8 @@ function obtenerRangoTemporada(): {
       ? anio
       : anio - 1;
 
-  const anioFin = anioInicio + 1;
+  const anioFin =
+    anioInicio + 1;
 
   const mesInicio = String(
     MES_INICIO_TEMPORADA,
@@ -133,27 +143,95 @@ function obtenerRangoTemporada(): {
   );
 
   return {
-    inicio: `${anioInicio}-${mesInicio}-01`,
+    inicio:
+      `${anioInicio}-${mesInicio}-01`,
 
-    fin: fechaFin
-      .toISOString()
-      .slice(0, 10),
+    fin:
+      fechaFin
+        .toISOString()
+        .slice(0, 10),
   };
 }
 
 // ======================================================
-// RESPUESTA DE ERROR
+// IDENTIFICAR CLIENTE DE CALENDARIO
+// ======================================================
+
+function identificarCliente(
+  request: Request,
+): string {
+  const userAgent =
+    (
+      request.headers.get(
+        "user-agent",
+      ) ?? ""
+    ).toLowerCase();
+
+  if (
+    userAgent.includes("google-calendar") ||
+    userAgent.includes("google calendar") ||
+    userAgent.includes("googlebot")
+  ) {
+    return "Google";
+  }
+
+  if (
+    userAgent.includes("ical") ||
+    userAgent.includes("calendaragent") ||
+    userAgent.includes("apple-calendar")
+  ) {
+    return "Apple Calendar";
+  }
+
+  if (
+    userAgent.includes("outlook") ||
+    userAgent.includes("microsoft")
+  ) {
+    return "Microsoft / Outlook";
+  }
+
+  if (
+    userAgent.includes("curl") ||
+    userAgent.includes("wget") ||
+    userAgent.includes("powershell")
+  ) {
+    return "Cliente de pruebas";
+  }
+
+  if (
+    userAgent.includes("mozilla") ||
+    userAgent.includes("chrome") ||
+    userAgent.includes("safari")
+  ) {
+    return "Navegador";
+  }
+
+  return "Cliente desconocido";
+}
+
+// ======================================================
+// RESPUESTAS DE ERROR
 // ======================================================
 
 function responderError(
   mensaje: string,
   estado: number,
 ): Response {
+  const headers =
+    new Headers(cabecerasError);
+
+  if (estado === 503) {
+    headers.set(
+      "Retry-After",
+      String(SEGUNDOS_REINTENTO),
+    );
+  }
+
   return new Response(
     mensaje,
     {
       status: estado,
-      headers: cabecerasError,
+      headers,
     },
   );
 }
@@ -164,10 +242,40 @@ function responderError(
 
 export const GET: APIRoute = async ({
   url,
+  request,
 }) => {
+  const tiempoInicio = Date.now();
+
+  const cliente =
+    identificarCliente(request);
+
+  const userAgent =
+    (
+      request.headers.get(
+        "user-agent",
+      ) ?? "No disponible"
+    ).slice(0, 500);
+
+  console.info(
+    "[CALENDARIO ICS] Nueva petición",
+    {
+      metodo: request.method,
+
+      cliente,
+
+      userAgent,
+
+      parametros: {
+        tipo:
+          url.searchParams.get("tipo") ??
+          "todos",
+      },
+    },
+  );
+
   try {
     // --------------------------------------------------
-    // 1. VALIDAR FILTROS DE SUSCRIPCIÓN
+    // 1. VALIDAR FILTROS
     // --------------------------------------------------
 
     const filtros =
@@ -179,19 +287,63 @@ export const GET: APIRoute = async ({
     // 2. RANGO DE LA TEMPORADA
     // --------------------------------------------------
 
-    const rango = obtenerRangoTemporada();
+    const rango =
+      obtenerRangoTemporada();
+
+    console.info(
+      "[CALENDARIO ICS] Configuración de la consulta",
+      {
+        cliente,
+
+        inicio: rango.inicio,
+
+        fin: rango.fin,
+
+        tipo: filtros.tipo,
+
+        equiposSeleccionados:
+          filtros.equiposIds.length,
+
+        modoConsulta: "temporada",
+
+        incluirEscudos: false,
+      },
+    );
 
     // --------------------------------------------------
-    // 3. OBTENER PARTIDOS PÚBLICOS
+    // 3. OBTENER PARTIDOS
     // --------------------------------------------------
+
+    /*
+     * Utilizamos el endpoint de temporada de la FBIB.
+     *
+     * El servicio limita las consultas simultáneas,
+     * realiza reintentos y no devuelve resultados
+     * parciales si alguna consulta falla.
+     *
+     * Las correcciones de Supabase se mantienen.
+     */
 
     const resultado =
       await obtenerPartidosCombinados({
         inicio: rango.inicio,
+
         fin: rango.fin,
+
+        modoConsulta: "temporada",
+
+        incluirEscudos: false,
       });
 
+    // --------------------------------------------------
+    // 4. COMPROBAR TEMPORADA ACTIVA
+    // --------------------------------------------------
+
     if (!resultado.temporadaId) {
+      console.warn(
+        "[CALENDARIO ICS] No existe temporada activa",
+      );
+
       return responderError(
         "No hay ninguna temporada activa disponible.",
         503,
@@ -199,7 +351,26 @@ export const GET: APIRoute = async ({
     }
 
     // --------------------------------------------------
-    // 4. APLICAR FILTROS
+    // 5. COMPROBAR EQUIPOS ACTIVOS
+    // --------------------------------------------------
+
+    if (resultado.equipos.length === 0) {
+      console.warn(
+        "[CALENDARIO ICS] No existen equipos activos",
+        {
+          temporadaId:
+            resultado.temporadaId,
+        },
+      );
+
+      return responderError(
+        "No hay equipos activos disponibles.",
+        503,
+      );
+    }
+
+    // --------------------------------------------------
+    // 6. APLICAR FILTROS
     // --------------------------------------------------
 
     const calendario =
@@ -210,7 +381,7 @@ export const GET: APIRoute = async ({
       );
 
     // --------------------------------------------------
-    // 5. COMPROBAR EQUIPOS SELECCIONADOS
+    // 7. VALIDAR EQUIPOS SELECCIONADOS
     // --------------------------------------------------
 
     if (
@@ -218,6 +389,20 @@ export const GET: APIRoute = async ({
       calendario.equiposSeleccionados.length !==
         filtros.equiposIds.length
     ) {
+      console.warn(
+        "[CALENDARIO ICS] Equipos no disponibles",
+        {
+          temporadaId:
+            resultado.temporadaId,
+
+          equiposSolicitados:
+            filtros.equiposIds.length,
+
+          equiposEncontrados:
+            calendario.equiposSeleccionados.length,
+        },
+      );
+
       return responderError(
         "Uno o varios de los equipos seleccionados " +
           "no están disponibles en la temporada activa. " +
@@ -228,37 +413,171 @@ export const GET: APIRoute = async ({
     }
 
     // --------------------------------------------------
-    // 6. GENERAR CALENDARIO ICS
+    // 8. GENERAR CALENDARIO ICS
     // --------------------------------------------------
 
-    const contenido = generarCalendarioIcs({
-      partidos: calendario.partidos,
+    const contenido =
+      generarCalendarioIcs({
+        partidos:
+          calendario.partidos,
 
-      nombre: calendario.nombre,
+        nombre:
+          calendario.nombre,
 
-      descripcion: calendario.descripcion,
-    });
+        descripcion:
+          calendario.descripcion,
+      });
 
     // --------------------------------------------------
-    // 7. DEVOLVER CALENDARIO
+    // 9. COMPROBAR CONTENIDO GENERADO
     // --------------------------------------------------
+
+    if (
+      !contenido.startsWith(
+        "BEGIN:VCALENDAR",
+      ) ||
+      !contenido
+        .trimEnd()
+        .endsWith(
+          "END:VCALENDAR",
+        )
+    ) {
+      throw new Error(
+        "El contenido generado no es un calendario ICS válido.",
+      );
+    }
+
+    const eventosGenerados =
+      (
+        contenido.match(
+          /^BEGIN:VEVENT\r?$/gm,
+        ) ?? []
+      ).length;
+
+    const eventosCerrados =
+      (
+        contenido.match(
+          /^END:VEVENT\r?$/gm,
+        ) ?? []
+      ).length;
+
+    if (
+      eventosGenerados !==
+      eventosCerrados
+    ) {
+      throw new Error(
+        "El calendario ICS contiene eventos incompletos.",
+      );
+    }
+
+    if (
+      calendario.partidos.length > 0 &&
+      eventosGenerados === 0
+    ) {
+      throw new Error(
+        "No se han podido generar los eventos del calendario.",
+      );
+    }
+
+    // --------------------------------------------------
+    // 10. REGISTRO DE DIAGNÓSTICO
+    // --------------------------------------------------
+
+    const tamanioBytes =
+      new TextEncoder()
+        .encode(contenido)
+        .byteLength;
+
+    const partidosFbib =
+      calendario.partidos.filter(
+        (partido) =>
+          partido.origen === "fbib",
+      ).length;
+
+    const partidosCba =
+      calendario.partidos.filter(
+        (partido) =>
+          partido.origen === "cba",
+      ).length;
+
+    console.info(
+      "[CALENDARIO ICS] Calendario generado correctamente",
+      {
+        cliente,
+
+        estadoHttp: 200,
+
+        temporadaId:
+          resultado.temporadaId,
+
+        nombre:
+          calendario.nombre,
+
+        tipo:
+          filtros.tipo,
+
+        equiposActivos:
+          resultado.equipos.length,
+
+        partidosTotalesClub:
+          resultado.partidos.length,
+
+        partidosSeleccionados:
+          calendario.partidos.length,
+
+        partidosFbib,
+
+        partidosCba,
+
+        eventosGenerados,
+
+        tamanioBytes,
+
+        duracionMs:
+          Date.now() - tiempoInicio,
+      },
+    );
+
+    // --------------------------------------------------
+    // 11. DEVOLVER CALENDARIO
+    // --------------------------------------------------
+
+    const headers =
+      new Headers(cabecerasCalendario);
+
+    headers.set(
+      "X-Calendar-Events",
+      String(eventosGenerados),
+    );
 
     return new Response(
       contenido,
       {
         status: 200,
-        headers: cabecerasCalendario,
+        headers,
       },
     );
 
   } catch (error) {
     // --------------------------------------------------
-    // ERRORES DE VALIDACIÓN
+    // FILTROS INCORRECTOS
     // --------------------------------------------------
 
     if (
       error instanceof ErrorFiltroCalendarioIcs
     ) {
+      console.warn(
+        "[CALENDARIO ICS] Filtros incorrectos",
+        {
+          cliente,
+
+          mensaje:
+            error.message,
+
+          estadoHttp: 400,
+        },
+      );
+
       return responderError(
         error.message,
         400,
@@ -266,12 +585,51 @@ export const GET: APIRoute = async ({
     }
 
     // --------------------------------------------------
-    // ERRORES DEL SERVIDOR
+    // CONSULTA FBIB INCOMPLETA
+    // --------------------------------------------------
+
+    if (
+      error instanceof ErrorConsultaFbibIncompleta
+    ) {
+      console.error(
+        "[CALENDARIO ICS] Publicación cancelada por consulta FBIB incompleta",
+        {
+          cliente,
+
+          mensaje:
+            error.message,
+
+          estadoHttp: 503,
+
+          duracionMs:
+            Date.now() - tiempoInicio,
+        },
+      );
+
+      return responderError(
+        "El calendario no está disponible temporalmente. " +
+          "No se han podido recuperar todos los partidos oficiales. " +
+          "Inténtalo de nuevo más tarde.",
+        503,
+      );
+    }
+
+    // --------------------------------------------------
+    // ERRORES GENERALES
     // --------------------------------------------------
 
     console.error(
-      "[CALENDARIO ICS] Error generando el calendario:",
-      error,
+      "[CALENDARIO ICS] Error generando el calendario",
+      {
+        cliente,
+
+        error,
+
+        estadoHttp: 503,
+
+        duracionMs:
+          Date.now() - tiempoInicio,
+      },
     );
 
     return responderError(
@@ -283,19 +641,22 @@ export const GET: APIRoute = async ({
 };
 
 // ======================================================
-// CONSULTA DE CABECERAS
+// PETICIONES HEAD
 // ======================================================
 
 export const HEAD: APIRoute = async (
   contexto,
 ) => {
-  const respuesta = await GET(contexto);
+  const respuesta =
+    await GET(contexto);
 
   return new Response(
     null,
     {
       status: respuesta.status,
-      headers: respuesta.headers,
+
+      headers:
+        respuesta.headers,
     },
   );
 };
