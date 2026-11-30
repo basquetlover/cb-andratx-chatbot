@@ -1,3 +1,4 @@
+
 import { defineMiddleware } from "astro:middleware";
 
 import { obtenerPermisoRutaPanel } from "./configuracion/accesoRutasPanel";
@@ -12,12 +13,62 @@ const DOMINIO_ANTERIOR =
 const DOMINIO_PRINCIPAL =
   "https://cbandratx.es";
 
+// ======================================================
+// RUTAS PÚBLICAS DEL PANEL
+// ======================================================
+
 const rutasPanelPublicas = [
   "/panel/iniciar-sesion",
   "/panel/recuperar-password",
   "/panel/restablecer-password",
   "/panel/acceso-denegado",
 ];
+
+// ======================================================
+// RUTAS API CON ACCESO EXTERNO
+// ======================================================
+
+/*
+ * Estas rutas permiten consultas desde
+ * aplicaciones y servidores externos.
+ *
+ * Únicamente se autorizan los métodos
+ * GET y HEAD.
+ *
+ * No añadir rutas que contengan información
+ * privada o permitan modificar datos.
+ */
+
+const rutasApiAccesoExterno = new Set([
+  "/api/calendario/partidos.ics",
+]);
+
+function esRutaApiAccesoExterno(
+  ruta: string,
+  metodo: string,
+): boolean {
+  const rutaNormalizada =
+    ruta.endsWith("/")
+      ? ruta.slice(0, -1)
+      : ruta;
+
+  const metodoNormalizado =
+    metodo.toUpperCase();
+
+  return (
+    rutasApiAccesoExterno.has(
+      rutaNormalizada,
+    ) &&
+    (
+      metodoNormalizado === "GET" ||
+      metodoNormalizado === "HEAD"
+    )
+  );
+}
+
+// ======================================================
+// COMPROBAR RUTAS PÚBLICAS DEL PANEL
+// ======================================================
 
 function esRutaPanelPublica(
   ruta: string,
@@ -31,6 +82,10 @@ function esRutaPanelPublica(
   );
 }
 
+// ======================================================
+// MIDDLEWARE
+// ======================================================
+
 export const onRequest =
   defineMiddleware(
     async (
@@ -40,6 +95,9 @@ export const onRequest =
       const ruta =
         context.url.pathname;
 
+      const metodo =
+        context.request.method;
+
       const esRutaApi =
         ruta.startsWith("/api/");
 
@@ -47,10 +105,17 @@ export const onRequest =
         ruta === "/panel" ||
         ruta.startsWith("/panel/");
 
+      const permiteAccesoExterno =
+        esRutaApiAccesoExterno(
+          ruta,
+          metodo,
+        );
+
+      // ================================================
+      // REDIRECCIÓN DEL DOMINIO ANTERIOR
+      // ================================================
+
       /*
-       * Redirección permanente desde el
-       * antiguo dominio de Vercel.
-       *
        * Las rutas de API quedan excluidas
        * para no redirigir peticiones POST,
        * PUT, PATCH o DELETE.
@@ -74,11 +139,22 @@ export const onRequest =
         );
       }
 
+      // ================================================
+      // PROTECCIÓN DE LAS RUTAS API
+      // ================================================
+
       /*
-       * Protección de las rutas de API.
+       * Las rutas públicas de acceso externo
+       * no necesitan validar el origen.
+       *
+       * El resto mantiene la protección
+       * habitual de la API.
        */
 
-      if (esRutaApi) {
+      if (
+        esRutaApi &&
+        !permiteAccesoExterno
+      ) {
         const resultado =
           validarOrigen(
             context.request,
@@ -90,9 +166,7 @@ export const onRequest =
             {
               ruta,
 
-              metodo:
-                context.request
-                  .method,
+              metodo,
 
               motivo:
                 resultado.motivo,
@@ -137,9 +211,9 @@ export const onRequest =
         }
       }
 
-      /*
-       * Protección del panel privado.
-       */
+      // ================================================
+      // PROTECCIÓN DEL PANEL PRIVADO
+      // ================================================
 
       if (
         esRutaPanel &&
@@ -244,9 +318,9 @@ export const onRequest =
         }
       }
 
-      /*
-       * Continuar con la petición.
-       */
+      // ================================================
+      // CONTINUAR CON LA PETICIÓN
+      // ================================================
 
       const response =
         await next();
