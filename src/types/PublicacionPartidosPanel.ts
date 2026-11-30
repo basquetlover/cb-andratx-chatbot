@@ -1,3 +1,4 @@
+
 export type IdiomaPublicacionPartidos =
   | "es"
   | "ca";
@@ -8,318 +9,580 @@ export type EstadoPublicacionPartidos =
   | "archivada";
 
 export type PlantillaPublicacionPartidos =
-  "partidos-semana";
+  | "partidos-semana";
 
 export type OrigenPartidoPublicacion =
   | "fbib"
+  | "cba"
   | "manual";
 
 export type EstadoPartidoPublicacion =
   | "partido"
-  | "descansa"
-  | "aplazado";
+  | "modificado"
+  | "cancelado"
+  | "aplazado"
+  | "descansa";
 
-export interface PartidoPublicacion {
-  id: string;
-  orden: number;
+export type CampoModificadoPartido =
+  | "fecha"
+  | "hora"
+  | "campo"
+  | "pabellon"
+  | "municipio"
+  | "direccion"
+  | "localidad"
+  | "codigoPostal"
+  | "equipacion"
+  | "nombreEquipo"
+  | "nombreRival"
+  | "categoria"
+  | "competicion"
+  | "nivel"
+  | "grupo"
+  | "jornada"
+  | "local";
 
-  origen:
-    OrigenPartidoPublicacion;
+// ======================================================
+// DATOS ORIGINALES DEL PARTIDO
+// ======================================================
 
-  estado:
-    EstadoPartidoPublicacion;
-
-  visible: boolean;
-
-  /*
-   * Identificador del partido de la FBIB.
-   * Es null en partidos creados manualmente.
-   */
-  partidoFbibId: string | null;
-
-  /*
-   * UUID del equipo guardado en nuestra
-   * tabla equipos.
-   *
-   * Se mantiene opcional para soportar
-   * configuraciones antiguas.
-   */
-  equipoId?: string | null;
-
-  /*
-   * Identificador utilizado para consultar
-   * el equipo en la FBIB.
-   */
-  equipoFbibId?: string | null;
-
-  /*
-   * Imagen del equipo guardada en nuestra
-   * base de datos.
-   */
-  imagenEquipo?: string | null;
-
-  /*
-   * Texto editable que aparecerá en la
-   * publicación.
-   */
-  nombreEquipo: string;
-
+export interface DatosOriginalesPartidoPublicacion {
   fecha: string | null;
   hora: string | null;
 
-  rivalFbibId: string | null;
-
-  /*
-   * Se guarda para identificar y buscar
-   * al rival, aunque en la publicación
-   * solamente se muestre su escudo.
-   */
+  nombreEquipo: string;
   nombreRival: string;
 
-  logoRival: string | null;
+  categoria: string | null;
+  competicion: string | null;
+  nivel: string | null;
+  grupo: string | null;
+  jornada: string | null;
 
-  /*
-   * Campo original recibido de la FBIB o
-   * introducido manualmente.
-   */
   campo: string;
 
-  /*
-   * Datos separados para decidir qué
-   * ubicación mostrar:
-   *
-   * - Fuera de Andratx: municipio.
-   * - En Andratx: pabellón.
-   *
-   * Son opcionales para mantener la
-   * compatibilidad con publicaciones
-   * guardadas anteriormente.
-   */
-  municipio?: string | null;
-  pabellon?: string | null;
+  pabellon: string | null;
+  municipio: string | null;
+
+  direccion: string | null;
+  localidad: string | null;
+  codigoPostal: string | null;
+
+  equipacion: string | null;
 
   local: boolean | null;
 }
+
+// ======================================================
+// PARTIDO DE UNA PUBLICACIÓN
+// ======================================================
+
+export interface PartidoPublicacion {
+  id: string;
+
+  orden: number;
+
+  visible: boolean;
+
+  origen: OrigenPartidoPublicacion;
+
+  estado: EstadoPartidoPublicacion;
+
+  // Identificadores
+
+  partidoFbibId: string | null;
+
+  idPartidoFbib?: string | null;
+
+  idRegistro?: string | null;
+
+  equipoId?: string | null;
+
+  equipoFbibId?: string | null;
+
+  rivalFbibId: string | null;
+
+  // Equipos y escudos
+
+  nombreEquipo: string;
+
+  nombreRival: string;
+
+  imagenEquipo?: string | null;
+
+  logoRival: string | null;
+
+  escudoEquipoLocal?: string | null;
+
+  escudoEquipoVisitante?: string | null;
+
+  // Información de la competición
+
+  categoria?: string | null;
+
+  competicion?: string | null;
+
+  nivel?: string | null;
+
+  grupo?: string | null;
+
+  jornada?: string | null;
+
+  // Fecha y hora
+
+  fecha: string | null;
+
+  hora: string | null;
+
+  // Equipación
+
+  equipacion?: string | null;
+
+  // Instalación
+
+  campo: string;
+
+  pabellon?: string | null;
+
+  municipio?: string | null;
+
+  direccion?: string | null;
+
+  localidad?: string | null;
+
+  codigoPostal?: string | null;
+
+  // Casa o fuera
+
+  local: boolean | null;
+
+  // Control de modificaciones
+
+  datosOriginales?:
+    | DatosOriginalesPartidoPublicacion
+    | null;
+
+  camposModificados?:
+    CampoModificadoPartido[];
+
+  mostrarMarcaEstado?: boolean;
+
+  ultimaModificacion?: string | null;
+}
+
+// ======================================================
+// DATOS DE LA PUBLICACIÓN
+// ======================================================
 
 export interface DatosPublicacionPartidos {
   temporadaId: string | null;
 
   nombre: string;
+
   titulo: string;
 
-  idioma:
-    IdiomaPublicacionPartidos;
+  idioma: IdiomaPublicacionPartidos;
 
   fechaInicio: string;
+
   fechaFin: string;
 
-  plantilla:
-    PlantillaPublicacionPartidos;
+  plantilla: PlantillaPublicacionPartidos;
 
   fondo: string | null;
 
-  partidos:
-    PartidoPublicacion[];
+  partidos: PartidoPublicacion[];
+
+  /*
+   * Campo conservado por compatibilidad con
+   * la estructura actual de Supabase.
+   *
+   * El nuevo generador no utilizará este valor
+   * para dividir los partidos en imágenes.
+   */
 
   partidosPorImagen: number;
 
-  estado:
-    EstadoPublicacionPartidos;
+  estado: EstadoPublicacionPartidos;
 }
+
+// ======================================================
+// PUBLICACIÓN GUARDADA
+// ======================================================
 
 export interface PublicacionPartidosPanel
   extends DatosPublicacionPartidos {
   id: string;
 
   creadoPor: string | null;
+
   actualizadoPor: string | null;
 
   createdAt: string;
+
   updatedAt: string;
 }
+
+// ======================================================
+// RESUMEN PARA EL HISTORIAL
+// ======================================================
 
 export interface ResumenPublicacionPartidos {
   id: string;
 
   nombre: string;
+
   titulo: string;
 
-  idioma:
-    IdiomaPublicacionPartidos;
+  idioma: IdiomaPublicacionPartidos;
 
   fechaInicio: string;
+
   fechaFin: string;
 
-  estado:
-    EstadoPublicacionPartidos;
+  estado: EstadoPublicacionPartidos;
 
   totalPartidos: number;
+
+  totalCancelados?: number;
+
+  totalModificados?: number;
+
+  totalAplazados?: number;
+
+  totalOcultos?: number;
+
+  /*
+   * Compatibilidad con el historial anterior.
+   * En el nuevo sistema será 1 cuando existan
+   * partidos visibles.
+   */
+
   totalPaginas: number;
 
   creadoPor: string | null;
+
   actualizadoPor: string | null;
 
   createdAt: string;
+
   updatedAt: string;
 }
+
+// ======================================================
+// CREACIÓN DE PUBLICACIONES
+// ======================================================
 
 export interface CrearPublicacionPartidos {
   temporadaId?: string | null;
 
   nombre: string;
+
   titulo: string;
 
-  idioma:
-    IdiomaPublicacionPartidos;
+  idioma: IdiomaPublicacionPartidos;
 
   fechaInicio: string;
+
   fechaFin: string;
 
-  plantilla?:
-    PlantillaPublicacionPartidos;
+  plantilla?: PlantillaPublicacionPartidos;
 
   fondo?: string | null;
 
-  partidos?:
-    PartidoPublicacion[];
+  partidos?: PartidoPublicacion[];
 
   partidosPorImagen?: number;
 
-  estado?:
-    EstadoPublicacionPartidos;
+  estado?: EstadoPublicacionPartidos;
 }
+
+// ======================================================
+// ACTUALIZACIÓN DE PUBLICACIONES
+// ======================================================
 
 export interface ActualizarPublicacionPartidos {
   temporadaId?: string | null;
 
   nombre: string;
+
   titulo: string;
 
-  idioma:
-    IdiomaPublicacionPartidos;
+  idioma: IdiomaPublicacionPartidos;
 
   fechaInicio: string;
+
   fechaFin: string;
 
-  plantilla:
-    PlantillaPublicacionPartidos;
+  plantilla: PlantillaPublicacionPartidos;
 
   fondo: string | null;
 
-  partidos:
-    PartidoPublicacion[];
+  partidos: PartidoPublicacion[];
 
   partidosPorImagen: number;
 
-  estado:
-    EstadoPublicacionPartidos;
+  estado: EstadoPublicacionPartidos;
 }
 
+// ======================================================
+// PARTIDOS CARGADOS DESDE EL SERVICIO CENTRAL
+// ======================================================
+
 export interface PartidoPeriodoFbibPublicacion {
+  id?: string;
+
+  origen?: "fbib" | "cba";
+
+  idRegistro?: string | null;
+
+  idPartidoFbib?: string | null;
+
   partidoFbibId: string;
 
-  /*
-   * UUID del equipo en nuestra base de
-   * datos.
-   */
+  // Equipo del club
+
   equipoId: string;
 
-  /*
-   * Identificador del equipo en la FBIB.
-   */
   equipoFbibId: string;
 
   imagenEquipo?: string | null;
 
-  fecha: string;
-  hora: string | null;
-
   nombreEquipo: string;
 
+  // Equipo rival
+
   rivalFbibId: string | null;
+
   nombreRival: string;
+
   logoRival: string | null;
+
+  escudoEquipoLocal?: string | null;
+
+  escudoEquipoVisitante?: string | null;
+
+  // Competición
+
+  categoria?: string | null;
+
+  competicion?: string | null;
+
+  nivel?: string | null;
+
+  grupo?: string | null;
+
+  jornada?: string | null;
+
+  // Fecha y hora
+
+  fecha: string;
+
+  hora: string | null;
+
+  // Instalación
 
   campo: string;
 
   municipio?: string | null;
+
   pabellon?: string | null;
 
+  direccion?: string | null;
+
+  localidad?: string | null;
+
+  codigoPostal?: string | null;
+
   local: boolean;
+
+  // Información adicional
+
+  equipacion?: string | null;
+
+  estadoPartido?:
+    | "partido"
+    | "aplazado"
+    | "cancelado"
+    | "modificado";
 }
+
+// ======================================================
+// COMPARACIÓN Y ACTUALIZACIÓN DE PARTIDOS
+// ======================================================
+
+export interface DiferenciaPartidoPublicacion {
+  campo: CampoModificadoPartido;
+
+  valorAnterior:
+    | string
+    | boolean
+    | null;
+
+  valorNuevo:
+    | string
+    | boolean
+    | null;
+}
+
+export interface CambioPartidoPublicacion {
+  partidoId: string;
+
+  nombreEquipo: string;
+
+  nombreRival: string;
+
+  tipo:
+    | "nuevo"
+    | "modificado"
+    | "no-encontrado"
+    | "sin-cambios";
+
+  diferencias: DiferenciaPartidoPublicacion[];
+
+  partidoAnterior: PartidoPublicacion | null;
+
+  partidoNuevo: PartidoPublicacion | null;
+}
+
+export interface ResultadoActualizacionPartidos {
+  partidos: PartidoPublicacion[];
+
+  cambios: CambioPartidoPublicacion[];
+
+  totalNuevos: number;
+
+  totalModificados: number;
+
+  totalNoEncontrados: number;
+
+  totalSinCambios: number;
+}
+
+// ======================================================
+// SELECCIÓN DEL PERIODO
+// ======================================================
+
+export interface PeriodoPublicacionPartidos {
+  fechaInicio: string;
+
+  fechaFin: string;
+}
+
+export interface ConfiguracionInicialPublicacion
+  extends PeriodoPublicacionPartidos {
+  nombre: string;
+
+  titulo: string;
+
+  idioma: IdiomaPublicacionPartidos;
+}
+
+// ======================================================
+// BÚSQUEDA DE RIVALES
+// ======================================================
 
 export interface RivalFbibPublicacion {
   id: string;
 
   nombre: string;
+
   nombreCorto: string | null;
 
   clubId: string | null;
+
   clubNombre: string | null;
 
   escudo: string | null;
 }
 
+// ======================================================
+// ERRORES DE VALIDACIÓN
+// ======================================================
+
 export interface ErrorCampoPublicacion {
   campo: string;
+
   mensaje: string;
 }
+
+// ======================================================
+// RESPUESTA DEL HISTORIAL
+// ======================================================
 
 export interface RespuestaHistorialPublicaciones {
   ok: boolean;
 
   data: {
-    publicaciones:
-      ResumenPublicacionPartidos[];
+    publicaciones: ResumenPublicacionPartidos[];
 
     total: number;
+
+    pagina?: number;
+
+    totalPaginas?: number;
+
+    resultadosPorPagina?: number;
   } | null;
 
   error: string | null;
 }
+
+// ======================================================
+// RESPUESTA DE UNA PUBLICACIÓN
+// ======================================================
 
 export interface RespuestaPublicacionPartidos {
   ok: boolean;
 
   data: {
-    publicacion:
-      PublicacionPartidosPanel;
+    publicacion: PublicacionPartidosPanel;
   } | null;
 
   error: string | null;
 
-  errores?:
-    ErrorCampoPublicacion[];
+  errores?: ErrorCampoPublicacion[];
 }
+
+// ======================================================
+// RESPUESTA DE CARGA DE PARTIDOS
+// ======================================================
 
 export interface RespuestaPartidosPeriodoFbib {
   ok: boolean;
 
   data: {
-    partidos:
-      PartidoPeriodoFbibPublicacion[];
+    partidos: PartidoPeriodoFbibPublicacion[];
 
     total: number;
 
     fechaInicio: string;
+
     fechaFin: string;
   } | null;
 
   error: string | null;
 }
 
+// ======================================================
+// RESPUESTA DE BÚSQUEDA DE RIVALES
+// ======================================================
+
 export interface RespuestaBusquedaRivalesFbib {
   ok: boolean;
 
   data: {
-    resultados:
-      RivalFbibPublicacion[];
+    resultados: RivalFbibPublicacion[];
 
     total: number;
   } | null;
 
   error: string | null;
 }
+
+// ======================================================
+// RESPUESTA DEL LOGO RIVAL
+// ======================================================
 
 export interface RespuestaLogoRival {
   ok: boolean;

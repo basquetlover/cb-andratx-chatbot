@@ -1,71 +1,15 @@
-import {
-  supabaseServidor,
-} from "@servicios/supabase/servidor";
 
 import {
-  obtenerDatosEsbFbib,
-} from "@servicios/fbib/cliente/obtenerDatosEsbFbib";
+  obtenerPartidosCombinados,
+  type PartidoCombinado,
+  type EquipoPartidosCombinados,
+} from "@servicios/backend/partidos/obtenerPartidosCombinados";
 
 import type {
   PartidoPeriodoFbibPublicacion,
 } from "@tipos/PublicacionPartidosPanel";
 
-interface FilaTemporada {
-  id: string;
-}
-
-interface FilaEquipo {
-  id: string;
-  nombre: string | null;
-  nombre_corto: string | null;
-  id_equipo_fbib: string | null;
-}
-
-interface PartidoFbibCrudo {
-  idMatch?: unknown;
-
-  idLocalTeam?: unknown;
-  idVisitorTeam?: unknown;
-
-  nameLocalTeam?: unknown;
-  nameVisitorTeam?: unknown;
-
-  localClubLogo?: unknown;
-  visitorClubLogo?: unknown;
-
-  matchDay?: unknown;
-
-  nameField?: unknown;
-  nameTown?: unknown;
-}
-
-interface UbicacionPartido {
-  campo: string;
-  municipio: string | null;
-  pabellon: string | null;
-}
-
-interface PartidoConEquipo {
-  partidoFbibId: string;
-
-  equipoId: string;
-  equipoFbibId: string;
-
-  fecha: string;
-  hora: string | null;
-
-  nombreEquipo: string;
-
-  rivalFbibId: string | null;
-  nombreRival: string;
-  logoRival: string | null;
-
-  campo: string;
-  municipio: string | null;
-  pabellon: string | null;
-
-  local: boolean;
-}
+const ESCUDO_CLUB = "/favicon.svg";
 
 export class ErrorObtenerPartidosPeriodoPublicacion
   extends Error {
@@ -73,7 +17,7 @@ export class ErrorObtenerPartidosPeriodoPublicacion
 
   constructor(
     mensaje: string,
-    status: number,
+    status = 500,
   ) {
     super(mensaje);
 
@@ -84,941 +28,444 @@ export class ErrorObtenerPartidosPeriodoPublicacion
   }
 }
 
-function esObjeto(
-  valor: unknown,
-): valor is Record<string, unknown> {
-  return (
-    typeof valor === "object" &&
-    valor !== null &&
-    !Array.isArray(valor)
-  );
+// Información adicional utilizada por el nuevo generador.
+
+export interface PartidoPeriodoPublicacion
+  extends PartidoPeriodoFbibPublicacion {
+  id: string;
+
+  origen: "fbib" | "cba";
+
+  idRegistro: string | null;
+
+  idPartidoFbib: string | null;
+
+  categoria: string | null;
+  competicion: string | null;
+  grupo: string | null;
+  jornada: string | null;
+
+  direccion: string | null;
+  localidad: string | null;
+  codigoPostal: string | null;
+
+  equipacion: string | null;
+
+  estadoPartido:
+    | "partido"
+    | "aplazado";
+
+  escudoEquipoLocal: string | null;
+  escudoEquipoVisitante: string | null;
 }
 
-function convertirTexto(
-  valor: unknown,
-): string {
-  if (
-    typeof valor === "string" ||
-    typeof valor === "number"
-  ) {
-    return String(valor).trim();
-  }
-
-  return "";
-}
-
-function convertirTextoNullable(
-  valor: unknown,
-): string | null {
-  const texto =
-    convertirTexto(valor);
-
-  return texto || null;
-}
+// Normalización de textos.
 
 function normalizarTexto(
-  valor: string,
+  valor: string | null | undefined,
 ): string {
-  return valor
+  return (valor ?? "")
     .normalize("NFD")
-    .replace(
-      /[\u0300-\u036f]/g,
-      "",
-    )
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim();
 }
 
-function normalizarImagen(
-  valor: unknown,
-): string | null {
-  const imagen =
-    convertirTexto(valor);
+// Comprobar que las fechas existen y tienen formato ISO.
 
-  if (!imagen) {
-    return null;
-  }
-
-  if (
-    imagen.startsWith(
-      "https://",
-    )
-  ) {
-    return imagen;
-  }
-
-  if (
-    imagen.startsWith(
-      "http://",
-    )
-  ) {
-    return imagen.replace(
-      "http://",
-      "https://",
-    );
-  }
-
-  if (
-    imagen.startsWith(
-      "data:image/",
-    )
-  ) {
-    return imagen;
-  }
-
-  if (
-    imagen.startsWith("/")
-  ) {
-    return `https://www.fbib.es${imagen}`;
-  }
-
-  return null;
-}
-
-function esFechaIsoValida(
-  valor: string,
+function esFechaValida(
+  fecha: string,
 ): boolean {
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(
-      valor,
-    )
-  ) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
     return false;
   }
 
-  const [
-    anioTexto,
-    mesTexto,
-    diaTexto,
-  ] = valor.split("-");
-
-  const anio =
-    Number(anioTexto);
-
-  const mes =
-    Number(mesTexto);
-
-  const dia =
-    Number(diaTexto);
-
-  const fecha =
-    new Date(
-      Date.UTC(
-        anio,
-        mes - 1,
-        dia,
-      ),
-    );
+  const valor = new Date(
+    `${fecha}T12:00:00Z`,
+  );
 
   return (
-    fecha.getUTCFullYear() ===
-      anio &&
-    fecha.getUTCMonth() ===
-      mes - 1 &&
-    fecha.getUTCDate() ===
-      dia
+    !Number.isNaN(valor.getTime()) &&
+    valor.toISOString().slice(0, 10) === fecha
   );
 }
 
-function extraerFecha(
-  valor: unknown,
-): string | null {
-  const texto =
-    convertirTexto(valor);
+// Obtener el equipo del club asociado al partido.
 
-  if (!texto) {
-    return null;
-  }
+function obtenerEquipoClub(
+  partido: PartidoCombinado,
+  equipos: EquipoPartidosCombinados[],
+): EquipoPartidosCombinados | null {
+  const idsClub = new Set([
+    ...partido.equiposIdsClub,
+    partido.equipoIdClub,
+  ]);
 
-  const formatoIso =
-    texto.match(
-      /^(\d{4})-(\d{2})-(\d{2})/,
-    );
+  const equipo = equipos.find(
+    (elemento) => idsClub.has(elemento.id),
+  );
 
-  if (formatoIso) {
-    const fecha =
-      `${formatoIso[1]}-${formatoIso[2]}-${formatoIso[3]}`;
-
-    return esFechaIsoValida(
-      fecha,
-    )
-      ? fecha
-      : null;
-  }
-
-  const formatoEspanol =
-    texto.match(
-      /^(\d{2})\/(\d{2})\/(\d{4})/,
-    );
-
-  if (formatoEspanol) {
-    const fecha =
-      `${formatoEspanol[3]}-${formatoEspanol[2]}-${formatoEspanol[1]}`;
-
-    return esFechaIsoValida(
-      fecha,
-    )
-      ? fecha
-      : null;
-  }
-
-  return null;
-}
-
-function extraerHora(
-  valor: unknown,
-): string | null {
-  const texto =
-    convertirTexto(valor);
-
-  const coincidencia =
-    texto.match(
-      /(?:T|\s)([01]\d|2[0-3]):([0-5]\d)/,
-    );
-
-  if (!coincidencia) {
-    return null;
+  if (equipo) {
+    return equipo;
   }
 
   return (
-    `${coincidencia[1]}:` +
-    coincidencia[2]
+    equipos.find(
+      (elemento) =>
+        elemento.idEquipoFbib !== null &&
+        (
+          elemento.idEquipoFbib === partido.local.id ||
+          elemento.idEquipoFbib === partido.visitante.id
+        ),
+    ) ?? null
   );
 }
 
-function extraerPartidos(
-  valor: unknown,
-): PartidoFbibCrudo[] {
-  if (
-    Array.isArray(valor)
-  ) {
-    return valor.filter(
-      esObjeto,
-    ) as PartidoFbibCrudo[];
+// Identificar la posición real del equipo CBA.
+
+function obtenerPosicionClub(
+  partido: PartidoCombinado,
+  equipo: EquipoPartidosCombinados | null,
+): "local" | "visitante" | null {
+  if (equipo?.idEquipoFbib) {
+    if (
+      partido.local.id === equipo.idEquipoFbib
+    ) {
+      return "local";
+    }
+
+    if (
+      partido.visitante.id === equipo.idEquipoFbib
+    ) {
+      return "visitante";
+    }
   }
 
-  if (
-    !esObjeto(valor)
-  ) {
-    return [];
+  if (equipo) {
+    const nombres = [
+      normalizarTexto(equipo.nombre),
+      normalizarTexto(equipo.nombreCorto),
+    ].filter(Boolean);
+
+    const nombreLocal =
+      normalizarTexto(partido.local.nombre);
+
+    const nombreVisitante =
+      normalizarTexto(partido.visitante.nombre);
+
+    if (nombres.includes(nombreLocal)) {
+      return "local";
+    }
+
+    if (nombres.includes(nombreVisitante)) {
+      return "visitante";
+    }
   }
 
-  const partidos =
-    valor.matches;
+  const localCba = normalizarTexto(
+    partido.local.nombre,
+  ).includes("andratx");
 
-  if (
-    Array.isArray(partidos)
-  ) {
-    return partidos.filter(
-      esObjeto,
-    ) as PartidoFbibCrudo[];
+  const visitanteCba = normalizarTexto(
+    partido.visitante.nombre,
+  ).includes("andratx");
+
+  if (localCba && !visitanteCba) {
+    return "local";
   }
 
-  if (
-    esObjeto(partidos)
-  ) {
-    return Object.values(
-      partidos,
-    ).filter(
-      esObjeto,
-    ) as PartidoFbibCrudo[];
+  if (visitanteCba && !localCba) {
+    return "visitante";
   }
 
-  return [];
+  return partido.posicionEquipo;
 }
 
-function obtenerMesesPeriodo(
-  fechaInicio: string,
-  fechaFin: string,
-): number[] {
-  const inicio =
-    new Date(
-      `${fechaInicio}T12:00:00Z`,
-    );
+// Utilizar la ruta interna de escudos de FBIB.
 
-  const fin =
-    new Date(
-      `${fechaFin}T12:00:00Z`,
-    );
-
-  const meses =
-    new Set<number>();
-
-  const cursor =
-    new Date(
-      Date.UTC(
-        inicio.getUTCFullYear(),
-        inicio.getUTCMonth(),
-        1,
-      ),
-    );
-
-  const ultimoMes =
-    new Date(
-      Date.UTC(
-        fin.getUTCFullYear(),
-        fin.getUTCMonth(),
-        1,
-      ),
-    );
-
-  while (
-    cursor <= ultimoMes
-  ) {
-    meses.add(
-      cursor.getUTCMonth() + 1,
-    );
-
-    cursor.setUTCMonth(
-      cursor.getUTCMonth() + 1,
-    );
-  }
-
-  return Array.from(meses);
-}
-
-function obtenerUbicacionPartido(
-  partido: PartidoFbibCrudo,
-): UbicacionPartido {
-  const municipio =
-    convertirTexto(
-      partido.nameTown,
-    );
-
-  const instalacion =
-    convertirTexto(
-      partido.nameField,
-    );
-
-  const municipioNormalizado =
-    normalizarTexto(
-      municipio,
-    );
-
-  const seJuegaEnAndratx =
-    municipioNormalizado.includes(
-      "andratx",
-    );
-
-  if (
-    seJuegaEnAndratx
-  ) {
-    return {
-      campo:
-        instalacion ||
-        municipio ||
-        "Andratx",
-
-      municipio:
-        municipio ||
-        "Andratx",
-
-      pabellon:
-        instalacion ||
-        null,
-    };
-  }
-
-  return {
-    campo:
-      municipio ||
-      instalacion ||
-      "",
-
-    municipio:
-      municipio ||
-      null,
-
-    pabellon: null,
-  };
-}
-
-async function obtenerEquiposPublicacion():
-  Promise<FilaEquipo[]> {
-  const {
-    data:
-      temporadaEncontrada,
-
-    error:
-      errorTemporada,
-  } =
-    await supabaseServidor
-      .from("temporadas")
-      .select("id")
-      .eq(
-        "activa",
-        true,
-      )
-      .limit(1)
-      .maybeSingle();
-
-  if (
-    errorTemporada
-  ) {
-    throw new ErrorObtenerPartidosPeriodoPublicacion(
-      `No se ha podido obtener la temporada activa: ${errorTemporada.message}`,
-      500,
-    );
-  }
-
-  const temporada =
-    temporadaEncontrada as
-      | FilaTemporada
-      | null;
-
-  if (
-    !temporada?.id
-  ) {
-    return [];
-  }
-
-  const {
-    data:
-      equiposEncontrados,
-
-    error:
-      errorEquipos,
-  } =
-    await supabaseServidor
-      .from("equipos")
-      .select(`
-        id,
-        nombre,
-        nombre_corto,
-        id_equipo_fbib
-      `)
-      .eq(
-        "temporada_id",
-        temporada.id,
-      )
-      .eq(
-        "activo",
-        true,
-      )
-      .not(
-        "id_equipo_fbib",
-        "is",
-        null,
-      )
-      .order(
-        "categoria",
-        {
-          ascending: true,
-        },
-      )
-      .order(
-        "nombre",
-        {
-          ascending: true,
-        },
-      );
-
-  if (
-    errorEquipos
-  ) {
-    throw new ErrorObtenerPartidosPeriodoPublicacion(
-      `No se han podido obtener los equipos del club: ${errorEquipos.message}`,
-      500,
-    );
+function obtenerEscudoRival(
+  idEquipo: string | null,
+  escudo: string | null,
+): string | null {
+  if (!idEquipo) {
+    return escudo;
   }
 
   return (
-    equiposEncontrados ??
-    []
-  ) as FilaEquipo[];
+    "/api/panel/publicaciones/partidos/escudo-fbib?" +
+    new URLSearchParams({
+      idEquipo,
+    }).toString()
+  );
 }
+
+// Adaptar los partidos combinados al formato de publicaciones.
 
 function convertirPartido(
-  partido:
-    PartidoFbibCrudo,
-
-  equipo:
-    FilaEquipo,
-
-  fechaInicio:
-    string,
-
-  fechaFin:
-    string,
-): PartidoConEquipo | null {
-  const equipoFbibId =
-    convertirTexto(
-      equipo.id_equipo_fbib,
-    );
-
-  const idLocal =
-    convertirTexto(
-      partido.idLocalTeam,
-    );
-
-  const idVisitante =
-    convertirTexto(
-      partido.idVisitorTeam,
-    );
-
-  const partidoFbibId =
-    convertirTexto(
-      partido.idMatch,
-    );
-
-  const fecha =
-    extraerFecha(
-      partido.matchDay,
-    );
-
-  if (
-    !equipoFbibId ||
-    !partidoFbibId ||
-    !fecha ||
-    fecha < fechaInicio ||
-    fecha > fechaFin
-  ) {
+  partido: PartidoCombinado,
+  equipos: EquipoPartidosCombinados[],
+): PartidoPeriodoPublicacion | null {
+  if (!partido.fecha) {
     return null;
   }
 
-  const esLocal =
-    idLocal ===
-    equipoFbibId;
+  const equipoClub = obtenerEquipoClub(
+    partido,
+    equipos,
+  );
 
-  const esVisitante =
-    idVisitante ===
-    equipoFbibId;
+  const posicionClub = obtenerPosicionClub(
+    partido,
+    equipoClub,
+  );
 
-  if (
-    !esLocal &&
-    !esVisitante
-  ) {
+  if (!posicionClub) {
     return null;
   }
+
+  const equipoCba =
+    posicionClub === "local"
+      ? partido.local
+      : partido.visitante;
+
+  const equipoRival =
+    posicionClub === "local"
+      ? partido.visitante
+      : partido.local;
+
+  // Casa y fuera según la instalación del partido.
+
+  const juegaEnCasa =
+    partido.esEnCasa ??
+    (posicionClub === "local");
 
   const nombreEquipo =
-    equipo.nombre?.trim() ||
-    equipo.nombre_corto?.trim() ||
-    "Equipo";
-
-  const rivalFbibId =
-    esLocal
-      ? idVisitante
-      : idLocal;
+    equipoClub?.nombre?.trim() ||
+    equipoCba.nombre?.trim() ||
+    "CB ANDRATX";
 
   const nombreRival =
-    esLocal
-      ? convertirTexto(
-          partido.nameVisitorTeam,
-        )
-      : convertirTexto(
-          partido.nameLocalTeam,
-        );
+    equipoRival.nombre?.trim() || "";
 
-  const logoRival =
-    esLocal
-      ? normalizarImagen(
-          partido.visitorClubLogo,
-        )
-      : normalizarImagen(
-          partido.localClubLogo,
-        );
+  const escudoRival = obtenerEscudoRival(
+    equipoRival.id,
+    equipoRival.escudo,
+  );
 
-  const ubicacion =
-    obtenerUbicacionPartido(
-      partido,
-    );
+  const instalacion =
+    partido.campo?.trim() ||
+    partido.ubicacion?.trim() ||
+    "";
+
+  const direccion =
+    partido.direccion?.trim() || null;
+
+  const localidad =
+    partido.localidad?.trim() || null;
+
+  const codigoPostal =
+    partido.codigoPostal?.trim() || null;
+
+  const identificador =
+    partido.idPartidoFbib ||
+    partido.idRegistro ||
+    partido.id;
 
   return {
-    partidoFbibId,
+    id: identificador,
+
+    origen: partido.origen,
+
+    idRegistro: partido.idRegistro,
+
+    idPartidoFbib: partido.idPartidoFbib,
+
+    // Compatibilidad temporal con el editor anterior.
+
+    partidoFbibId:
+      partido.idPartidoFbib || identificador,
 
     equipoId:
-      equipo.id,
+      equipoClub?.id ||
+      partido.equipoIdClub ||
+      "",
 
-    equipoFbibId,
+    equipoFbibId:
+      equipoClub?.idEquipoFbib ||
+      equipoCba.id ||
+      "",
 
-    fecha,
-
-    hora:
-      extraerHora(
-        partido.matchDay,
-      ),
+    imagenEquipo: ESCUDO_CLUB,
 
     nombreEquipo,
 
-    rivalFbibId:
-      rivalFbibId ||
-      null,
+    fecha: partido.fecha,
 
-    nombreRival:
-      nombreRival ||
-      "Rival pendiente",
+    hora: partido.hora,
 
-    logoRival,
+    rivalFbibId: equipoRival.id,
 
-    campo:
-      ubicacion.campo,
+    nombreRival,
 
-    municipio:
-      ubicacion.municipio,
+    logoRival: escudoRival,
 
-    pabellon:
-      ubicacion.pabellon,
+    categoria: partido.categoria,
 
-    local:
-      esLocal,
+    competicion: partido.competicion,
+
+    grupo: partido.grupo,
+
+    jornada:
+      partido.jornadaTexto ||
+      (
+        partido.jornada !== null
+          ? String(partido.jornada)
+          : null
+      ),
+
+    campo: instalacion,
+
+    pabellon: instalacion || null,
+
+    municipio: localidad,
+
+    direccion,
+
+    localidad,
+
+    codigoPostal,
+
+    local: juegaEnCasa,
+
+    equipacion: null,
+
+    estadoPartido:
+      partido.estadoPortada === "aplazado"
+        ? "aplazado"
+        : "partido",
+
+    escudoEquipoLocal:
+      juegaEnCasa
+        ? ESCUDO_CLUB
+        : escudoRival,
+
+    escudoEquipoVisitante:
+      juegaEnCasa
+        ? escudoRival
+        : ESCUDO_CLUB,
   };
 }
 
-function crearUrlEscudoInterna(
-  equipoFbibId:
-    string | null,
-): string | null {
-  if (
-    !equipoFbibId
-  ) {
-    return null;
-  }
+// Orden cronológico de la publicación.
 
-  const parametros =
-    new URLSearchParams({
-      equipoFbibId,
-    });
+function ordenarPartidos(
+  partidos: PartidoPeriodoPublicacion[],
+): PartidoPeriodoPublicacion[] {
+  return [...partidos].sort(
+    (primero, segundo) => {
+      const fechaPrimero =
+        `${primero.fecha}T${primero.hora ?? "23:59"}`;
 
-  return (
-    "/api/panel/publicaciones/" +
-    "partidos/escudo-fbib?" +
-    parametros.toString()
-  );
-}
+      const fechaSegundo =
+        `${segundo.fecha}T${segundo.hora ?? "23:59"}`;
 
-export async function obtenerPartidosPeriodoPublicacion(
-  fechaInicio:
-    string,
-
-  fechaFin:
-    string,
-): Promise<
-  PartidoPeriodoFbibPublicacion[]
-> {
-  const fechaInicioLimpia =
-    fechaInicio.trim();
-
-  const fechaFinLimpia =
-    fechaFin.trim();
-
-  if (
-    !esFechaIsoValida(
-      fechaInicioLimpia,
-    ) ||
-    !esFechaIsoValida(
-      fechaFinLimpia,
-    )
-  ) {
-    throw new ErrorObtenerPartidosPeriodoPublicacion(
-      "El periodo seleccionado no es válido.",
-      400,
-    );
-  }
-
-  if (
-    fechaFinLimpia <
-    fechaInicioLimpia
-  ) {
-    throw new ErrorObtenerPartidosPeriodoPublicacion(
-      "La fecha final no puede ser anterior a la fecha inicial.",
-      400,
-    );
-  }
-
-  const equipos =
-    await obtenerEquiposPublicacion();
-
-  if (
-    equipos.length === 0
-  ) {
-    console.log(
-      "\n========== RESULTADO FINAL FILTRADO ==========",
-    );
-
-    console.log(
-      JSON.stringify(
-        {
-          fechaInicio:
-            fechaInicioLimpia,
-
-          fechaFin:
-            fechaFinLimpia,
-
-          total: 0,
-
-          partidos: [],
-        },
-        null,
-        2,
-      ),
-    );
-
-    console.log(
-      "========== FIN RESULTADO FINAL FILTRADO ==========\n",
-    );
-
-    return [];
-  }
-
-  const meses =
-    obtenerMesesPeriodo(
-      fechaInicioLimpia,
-      fechaFinLimpia,
-    );
-
-  const consultas =
-    equipos.flatMap(
-      (equipo) => {
-        const equipoFbibId =
-          convertirTexto(
-            equipo.id_equipo_fbib,
-          );
-
-        if (
-          !equipoFbibId
-        ) {
-          return [];
-        }
-
-        return meses.map(
-          async (mes) => {
-            const rutaFbib =
-              `/Match/getByTeamAndMonth/${encodeURIComponent(
-                equipoFbibId,
-              )}/${mes}`;
-
-            try {
-              const resultado =
-                await obtenerDatosEsbFbib(
-                  rutaFbib,
-                );
-
-              // console.log(
-              //   "\n========== RESPUESTA ORIGINAL FBIB ==========",
-              // );
-
-              // console.log(
-              //   "Equipo FBIB:",
-              //   equipoFbibId,
-              // );
-
-              // console.log(
-              //   "Mes:",
-              //   mes,
-              // );
-
-              // console.log(
-              //   "Ruta:",
-              //   rutaFbib,
-              // );
-
-              // console.log(
-              //   JSON.stringify(
-              //     resultado,
-              //     null,
-              //     2,
-              //   ),
-              // );
-
-              // console.log(
-              //   "========== FIN RESPUESTA FBIB ==========\n",
-              // );
-
-              return {
-                correcto:
-                  true as const,
-
-                equipo,
-
-                partidos:
-                  extraerPartidos(
-                    resultado,
-                  ),
-              };
-            } catch (error) {
-              console.error(
-                `Error consultando los partidos FBIB del equipo ${equipoFbibId} en el mes ${mes}:`,
-                error,
-              );
-
-              return {
-                correcto:
-                  false as const,
-
-                equipo,
-
-                partidos: [],
-              };
-            }
-          },
-        );
-      },
-    );
-
-  const resultados =
-    await Promise.all(
-      consultas,
-    );
-
-  const consultasCorrectas =
-    resultados.filter(
-      (resultado) =>
-        resultado.correcto,
-    ).length;
-
-  if (
-    consultas.length > 0 &&
-    consultasCorrectas === 0
-  ) {
-    throw new ErrorObtenerPartidosPeriodoPublicacion(
-      "No se han podido consultar los partidos en la FBIB.",
-      502,
-    );
-  }
-
-  const partidosPorId =
-    new Map<
-      string,
-      PartidoConEquipo
-    >();
-
-  resultados.forEach(
-    (resultado) => {
-      resultado.partidos.forEach(
-        (partido) => {
-          const convertido =
-            convertirPartido(
-              partido,
-              resultado.equipo,
-              fechaInicioLimpia,
-              fechaFinLimpia,
-            );
-
-          if (
-            !convertido
-          ) {
-            return;
-          }
-
-          if (
-            !partidosPorId.has(
-              convertido
-                .partidoFbibId,
-            )
-          ) {
-            partidosPorId.set(
-              convertido
-                .partidoFbibId,
-
-              convertido,
-            );
-          }
-        },
+      return (
+        fechaPrimero.localeCompare(fechaSegundo) ||
+        primero.nombreEquipo.localeCompare(
+          segundo.nombreEquipo,
+          "es",
+        )
       );
     },
   );
+}
 
-  const partidosFinales:
-    PartidoPeriodoFbibPublicacion[] =
-    Array.from(
-      partidosPorId.values(),
-    )
-      .sort(
-        (
-          partidoA,
-          partidoB,
-        ) => {
-          const fechaA =
-            `${partidoA.fecha} ${partidoA.hora ?? "23:59"}`;
+// Cargar todos los partidos reales del periodo seleccionado.
 
-          const fechaB =
-            `${partidoB.fecha} ${partidoB.hora ?? "23:59"}`;
+export async function obtenerPartidosPeriodoPublicacion(
+  fechaInicio: string,
+  fechaFin: string,
+): Promise<PartidoPeriodoPublicacion[]> {
+  const inicio = fechaInicio.trim();
+  const fin = fechaFin.trim();
 
-          return (
-            fechaA.localeCompare(
-              fechaB,
-            ) ||
-            partidoA.nombreEquipo.localeCompare(
-              partidoB.nombreEquipo,
-              "es",
-            )
-          );
-        },
-      )
-      .map(
-        (partido) => ({
-          partidoFbibId:
-            partido.partidoFbibId,
+  if (
+    !esFechaValida(inicio) ||
+    !esFechaValida(fin)
+  ) {
+    throw new ErrorObtenerPartidosPeriodoPublicacion(
+      "Las fechas seleccionadas no son válidas.",
+      400,
+    );
+  }
 
-          equipoId:
-            partido.equipoId,
+  if (fin < inicio) {
+    throw new ErrorObtenerPartidosPeriodoPublicacion(
+      "La fecha final no puede ser anterior a la inicial.",
+      400,
+    );
+  }
 
-          equipoFbibId:
-            partido.equipoFbibId,
+  try {
+    const resultado =
+      await obtenerPartidosCombinados({
+        inicio,
+        fin,
+      });
 
-          fecha:
-            partido.fecha,
+    const partidosPorId = new Map<
+      string,
+      PartidoPeriodoPublicacion
+    >();
 
-          hora:
-            partido.hora,
+    for (const partido of resultado.partidos) {
+      if (
+        !partido.fecha ||
+        partido.fecha < inicio ||
+        partido.fecha > fin
+      ) {
+        continue;
+      }
 
-          nombreEquipo:
-            partido.nombreEquipo,
-
-          rivalFbibId:
-            partido.rivalFbibId,
-
-          nombreRival:
-            partido.nombreRival,
-
-          logoRival:
-            crearUrlEscudoInterna(
-              partido.rivalFbibId,
-            ) ??
-            partido.logoRival,
-
-          campo:
-            partido.campo,
-
-          municipio:
-            partido.municipio,
-
-          pabellon:
-            partido.pabellon,
-
-          local:
-            partido.local,
-        }),
+      const convertido = convertirPartido(
+        partido,
+        resultado.equipos,
       );
 
-  // console.log(
-  //   "\n========== RESULTADO FINAL FILTRADO ==========",
-  // );
+      if (!convertido) {
+        continue;
+      }
 
-  // console.log(
-  //   JSON.stringify(
-  //     {
-  //       fechaInicio:
-  //         fechaInicioLimpia,
+      const clave =
+        convertido.idPartidoFbib
+          ? `fbib-${convertido.idPartidoFbib}`
+          : `cba-${convertido.id}`;
 
-  //       fechaFin:
-  //         fechaFinLimpia,
+      partidosPorId.set(
+        clave,
+        convertido,
+      );
+    }
 
-  //       total:
-  //         partidosFinales.length,
+    return ordenarPartidos(
+      [...partidosPorId.values()],
+    );
+  } catch (error) {
+    if (
+      error instanceof
+        ErrorObtenerPartidosPeriodoPublicacion
+    ) {
+      throw error;
+    }
 
-  //       partidos:
-  //         partidosFinales,
-  //     },
-  //     null,
-  //     2,
-  //   ),
-  // );
+    console.error(
+      "[PUBLICACIONES] Error cargando partidos combinados:",
+      error,
+    );
 
-  // console.log(
-  //   "========== FIN RESULTADO FINAL FILTRADO ==========\n",
-  // );
-
-  return partidosFinales;
+    throw new ErrorObtenerPartidosPeriodoPublicacion(
+      "No se han podido cargar los partidos del periodo seleccionado.",
+      500,
+    );
+  }
 }

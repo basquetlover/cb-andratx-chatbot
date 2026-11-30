@@ -1,159 +1,316 @@
+
 import {
+  useMemo,
   useState,
 } from "react";
 
 import FilaPartidoPublicacion from "./FilaPartidoPublicacion";
+
 import FormularioPartidoManual from "./FormularioPartidoManual";
 
-import {
-  solicitarEquipos,
-  type EquipoClubPublicacion,
-} from "./SelectorEquipoClubPublicacion";
-
 import type {
-  PartidoPeriodoFbibPublicacion,
+  CampoModificadoPartido,
+  DatosOriginalesPartidoPublicacion,
+  EstadoPartidoPublicacion,
+  OrigenPartidoPublicacion,
   PartidoPublicacion,
-  RespuestaPartidosPeriodoFbib,
 } from "@tipos/PublicacionPartidosPanel";
+
+// ======================================================
+// TIPOS
+// ======================================================
 
 interface Propiedades {
   fechaInicio: string;
+
   fechaFin: string;
 
-  partidos:
-    PartidoPublicacion[];
+  partidos: PartidoPublicacion[];
 
-  partidosPorImagen: number;
+  // Compatibilidad temporal con el controlador.
+
+  partidosPorImagen?: number;
 
   alCambiar: (
-    partidos:
-      PartidoPublicacion[],
+    partidos: PartidoPublicacion[],
   ) => void;
 
   deshabilitado?: boolean;
 }
 
-function normalizarOrden(
-  partidos:
-    PartidoPublicacion[],
-): PartidoPublicacion[] {
-  return partidos.map(
-    (partido, indice) => ({
-      ...partido,
-      orden: indice + 1,
-    }),
+type FiltroEstado =
+  | "todos"
+  | "partido"
+  | "modificado"
+  | "cancelado"
+  | "aplazado"
+  | "ocultos";
+
+type FiltroOrigen =
+  | "todos"
+  | OrigenPartidoPublicacion;
+
+// ======================================================
+// CONFIGURACIÓN
+// ======================================================
+
+const MAXIMO_PARTIDOS = 100;
+
+const CAMPOS_MODIFICABLES: CampoModificadoPartido[] = [
+  "fecha",
+  "hora",
+  "campo",
+  "pabellon",
+  "municipio",
+  "direccion",
+  "localidad",
+  "codigoPostal",
+  "equipacion",
+  "nombreEquipo",
+  "nombreRival",
+  "categoria",
+  "competicion",
+  "nivel",
+  "grupo",
+  "jornada",
+  "local",
+];
+
+const FILTROS_ESTADO: {
+  valor: FiltroEstado;
+  nombre: string;
+}[] = [
+  {
+    valor: "todos",
+    nombre: "Todos",
+  },
+  {
+    valor: "partido",
+    nombre: "Normales",
+  },
+  {
+    valor: "modificado",
+    nombre: "Modificados",
+  },
+  {
+    valor: "cancelado",
+    nombre: "Cancelados",
+  },
+  {
+    valor: "aplazado",
+    nombre: "Aplazados",
+  },
+  {
+    valor: "ocultos",
+    nombre: "Ocultos",
+  },
+];
+
+const NOMBRES_ORIGEN: Record<
+  OrigenPartidoPublicacion,
+  string
+> = {
+  fbib: "Federación",
+  cba: "Club",
+  manual: "Manual",
+};
+
+// ======================================================
+// ICONOS
+// ======================================================
+
+type NombreIcono =
+  | "mas"
+  | "buscar"
+  | "ojo"
+  | "ojo-cerrado"
+  | "filtro"
+  | "cerrar"
+  | "calendario"
+  | "alerta";
+
+function Icono({
+  nombre,
+  clase = "h-5 w-5",
+}: {
+  nombre: NombreIcono;
+  clase?: string;
+}) {
+  const trazados: Record<
+    NombreIcono,
+    React.ReactNode
+  > = {
+    mas: (
+      <path d="M12 5v14M5 12h14" />
+    ),
+
+    buscar: (
+      <>
+        <circle
+          cx="11"
+          cy="11"
+          r="7"
+        />
+
+        <path d="m20 20-4-4" />
+      </>
+    ),
+
+    ojo: (
+      <>
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+
+        <circle
+          cx="12"
+          cy="12"
+          r="3"
+        />
+      </>
+    ),
+
+    "ojo-cerrado": (
+      <>
+        <path d="m3 3 18 18" />
+
+        <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8M9.5 5.3A12 12 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.8M6.2 6.2C3.5 8.2 2 12 2 12s3.5 7 10 7a12 12 0 0 0 4.2-.8" />
+      </>
+    ),
+
+    filtro: (
+      <path d="M4 6h16M7 12h10M10 18h4" />
+    ),
+
+    cerrar: (
+      <path d="m6 6 12 12M18 6 6 18" />
+    ),
+
+    calendario: (
+      <>
+        <rect
+          x="3"
+          y="5"
+          width="18"
+          height="16"
+          rx="2"
+        />
+
+        <path d="M16 3v4M8 3v4M3 10h18" />
+      </>
+    ),
+
+    alerta: (
+      <>
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+        />
+
+        <path d="M12 8v4M12 16h.01" />
+      </>
+    ),
+  };
+
+  return (
+    <svg
+      className={clase}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {trazados[nombre]}
+    </svg>
   );
 }
 
-function coincideEquipo(
-  partido:
-    PartidoPeriodoFbibPublicacion,
-  equipo:
-    EquipoClubPublicacion,
+// ======================================================
+// UTILIDADES
+// ======================================================
+
+function normalizarTexto(
+  valor: string | null | undefined,
+): string {
+  return (valor ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function normalizarValor(
+  valor: unknown,
+): string | boolean | null {
+  if (typeof valor === "boolean") {
+    return valor;
+  }
+
+  if (typeof valor === "string") {
+    return (
+      valor
+        .trim()
+        .replace(/\s+/g, " ") ||
+      null
+    );
+  }
+
+  return null;
+}
+
+function valoresIguales(
+  primero: unknown,
+  segundo: unknown,
 ): boolean {
-  if (
-    partido.equipoId ===
-    equipo.id
-  ) {
-    return true;
-  }
-
-  if (
-    equipo.idEquipoFbib &&
-    partido.equipoFbibId ===
-      equipo.idEquipoFbib
-  ) {
-    return true;
-  }
-
-  return false;
+  return (
+    normalizarValor(primero) ===
+    normalizarValor(segundo)
+  );
 }
 
-function completarPartidoExistente(
-  partidoExistente:
-    PartidoPublicacion,
-  partidoFbib:
-    PartidoPeriodoFbibPublicacion,
-  equipo:
-    EquipoClubPublicacion | null,
-): PartidoPublicacion {
-  return {
-    ...partidoExistente,
+function formatearFecha(
+  fecha: string,
+): string {
+  const partes = fecha.split("-");
 
-    partidoFbibId:
-      partidoExistente
-        .partidoFbibId ??
-      partidoFbib.partidoFbibId,
+  if (partes.length !== 3) {
+    return fecha;
+  }
 
-    equipoId:
-      partidoExistente.equipoId ??
-      equipo?.id ??
-      partidoFbib.equipoId,
-
-    equipoFbibId:
-      partidoExistente
-        .equipoFbibId ??
-      equipo?.idEquipoFbib ??
-      partidoFbib.equipoFbibId,
-
-    imagenEquipo:
-      partidoExistente
-        .imagenEquipo ??
-      equipo?.imagen ??
-      partidoFbib.imagenEquipo ??
-      null,
-
-    nombreEquipo:
-      partidoExistente
-        .nombreEquipo
-        .trim() ||
-      equipo?.nombre ||
-      partidoFbib.nombreEquipo,
-
-    municipio:
-      partidoExistente.municipio ??
-      partidoFbib.municipio ??
-      null,
-
-    pabellon:
-      partidoExistente.pabellon ??
-      partidoFbib.pabellon ??
-      null,
-  };
+  return (
+    `${partes[2]}/${partes[1]}/${partes[0]}`
+  );
 }
 
-function convertirPartidoFbib(
-  partido:
-    PartidoPeriodoFbibPublicacion,
-  equipo:
-    EquipoClubPublicacion | null,
-  orden: number,
-): PartidoPublicacion {
+// ======================================================
+// NORMALIZAR ORDEN
+// ======================================================
+
+function normalizarOrden(
+  partidos: PartidoPublicacion[],
+): PartidoPublicacion[] {
+  return partidos
+    .filter(
+      (partido) =>
+        partido.estado !== "descansa",
+    )
+    .map((partido, indice) => ({
+      ...partido,
+
+      orden: indice + 1,
+    }));
+}
+
+// ======================================================
+// DATOS DE REFERENCIA
+// ======================================================
+
+function obtenerDatosOriginales(
+  partido: PartidoPublicacion,
+): DatosOriginalesPartidoPublicacion {
   return {
-    id:
-      `fbib-${partido.partidoFbibId}`,
-
-    partidoFbibId:
-      partido.partidoFbibId,
-
-    origen: "fbib",
-
-    orden,
-    visible: true,
-
-    equipoId:
-      equipo?.id ??
-      partido.equipoId,
-
-    equipoFbibId:
-      equipo?.idEquipoFbib ??
-      partido.equipoFbibId,
-
-    imagenEquipo:
-      equipo?.imagen ??
-      partido.imagenEquipo ??
-      null,
-
     fecha:
       partido.fecha,
 
@@ -161,416 +318,320 @@ function convertirPartidoFbib(
       partido.hora,
 
     nombreEquipo:
-      equipo?.nombre ??
       partido.nombreEquipo,
-
-    rivalFbibId:
-      partido.rivalFbibId,
 
     nombreRival:
       partido.nombreRival,
 
-    logoRival:
-      partido.logoRival,
+    categoria:
+      partido.categoria ?? null,
+
+    competicion:
+      partido.competicion ?? null,
+
+    nivel:
+      partido.nivel ?? null,
+
+    grupo:
+      partido.grupo ?? null,
+
+    jornada:
+      partido.jornada ?? null,
 
     campo:
       partido.campo,
 
-    municipio:
-      partido.municipio ??
-      null,
-
     pabellon:
-      partido.pabellon ??
-      null,
+      partido.pabellon ?? null,
+
+    municipio:
+      partido.municipio ?? null,
+
+    direccion:
+      partido.direccion ?? null,
+
+    localidad:
+      partido.localidad ?? null,
+
+    codigoPostal:
+      partido.codigoPostal ?? null,
+
+    equipacion:
+      partido.equipacion ?? null,
 
     local:
       partido.local,
-
-    estado: "partido",
   };
 }
 
-function crearFilaDescanso(
-  equipo:
-    EquipoClubPublicacion,
-  fechaInicio: string,
-  fechaFin: string,
-  orden: number,
-): PartidoPublicacion {
-  return {
-    id:
-      `descansa-${equipo.id}-${fechaInicio}-${fechaFin}`,
+// ======================================================
+// DETECTAR MODIFICACIONES MANUALES
+// ======================================================
 
-    partidoFbibId: null,
+function detectarCamposModificados(
+  anterior: PartidoPublicacion,
 
-    origen: "manual",
-
-    estado: "descansa",
-
-    orden,
-    visible: true,
-
-    equipoId:
-      equipo.id,
-
-    equipoFbibId:
-      equipo.idEquipoFbib,
-
-    imagenEquipo:
-      equipo.imagen,
-
-    nombreEquipo:
-      equipo.nombre,
-
-    fecha: null,
-    hora: null,
-
-    rivalFbibId: null,
-    nombreRival: "",
-    logoRival: null,
-
-    campo: "",
-    municipio: null,
-    pabellon: null,
-
-    local: null,
-  };
+  actualizado: PartidoPublicacion,
+): CampoModificadoPartido[] {
+  return CAMPOS_MODIFICABLES.filter(
+    (campo) =>
+      !valoresIguales(
+        anterior[campo],
+        actualizado[campo],
+      ),
+  );
 }
 
-function completarFilaDescanso(
-  partido:
-    PartidoPublicacion,
-  equipo:
-    EquipoClubPublicacion,
+// ======================================================
+// ACTUALIZAR ESCUDOS SEGÚN LOCAL O VISITANTE
+// ======================================================
+
+function actualizarEscudos(
+  partido: PartidoPublicacion,
 ): PartidoPublicacion {
+  const escudoClub =
+    partido.imagenEquipo ??
+    "/favicon.svg";
+
+  const escudoRival =
+    partido.logoRival ??
+    null;
+
   return {
     ...partido,
 
-    partidoFbibId: null,
+    escudoEquipoLocal:
+      partido.local === true
+        ? escudoClub
+        : partido.local === false
+          ? escudoRival
+          : null,
 
-    equipoId:
-      equipo.id,
-
-    equipoFbibId:
-      equipo.idEquipoFbib,
-
-    imagenEquipo:
-      equipo.imagen,
-
-    nombreEquipo:
-      partido.nombreEquipo
-        .trim() ||
-      equipo.nombre,
-
-    estado: "descansa",
-
-    fecha: null,
-    hora: null,
-
-    rivalFbibId: null,
-    nombreRival: "",
-    logoRival: null,
-
-    campo: "",
-    municipio: null,
-    pabellon: null,
-
-    local: null,
+    escudoEquipoVisitante:
+      partido.local === true
+        ? escudoRival
+        : partido.local === false
+          ? escudoClub
+          : null,
   };
 }
 
-function generarListadoCompleto(
-  equipos:
-    EquipoClubPublicacion[],
+// ======================================================
+// REGISTRAR MODIFICACIONES
+// ======================================================
 
-  partidosFbib:
-    PartidoPeriodoFbibPublicacion[],
+function prepararPartidoActualizado(
+  anterior: PartidoPublicacion,
 
-  partidosExistentes:
-    PartidoPublicacion[],
-
-  fechaInicio: string,
-  fechaFin: string,
-): PartidoPublicacion[] {
-  const resultado:
-    PartidoPublicacion[] = [];
-
-  const idsUtilizados =
-    new Set<string>();
-
-  const partidosFbibUtilizados =
-    new Set<string>();
-
-  const idsEquipos =
-    new Set(
-      equipos.map(
-        (equipo) =>
-          equipo.id,
-      ),
+  actualizado: PartidoPublicacion,
+): PartidoPublicacion {
+  const camposModificados =
+    detectarCamposModificados(
+      anterior,
+      actualizado,
     );
 
-  const existentesPorFbib =
-    new Map<
-      string,
-      PartidoPublicacion
-    >();
+  const cambioEstado =
+    anterior.estado !== actualizado.estado;
 
-  partidosExistentes.forEach(
-    (partido) => {
-      if (
-        partido.partidoFbibId
-      ) {
-        existentesPorFbib.set(
-          partido.partidoFbibId,
-          partido,
-        );
-      }
-    },
-  );
+  /*
+   * Editar un dato del partido o cambiar
+   * su estado son operaciones diferentes
+   * de ocultarlo o cambiar su orden.
+   */
 
-  equipos.forEach(
-    (equipo) => {
-      const partidosEquipo =
-        partidosFbib.filter(
-          (partido) =>
-            coincideEquipo(
-              partido,
-              equipo,
-            ),
-        );
+  if (
+    camposModificados.length === 0 &&
+    !cambioEstado
+  ) {
+    return actualizarEscudos(
+      actualizado,
+    );
+  }
 
-      const partidosManuales =
-        partidosExistentes.filter(
-          (partido) =>
-            partido.equipoId ===
-              equipo.id &&
-            !partido.partidoFbibId &&
-            partido.estado !==
-              "descansa",
-        );
+  const estadoRestablecido =
+    cambioEstado &&
+    actualizado.estado === "partido";
 
-      partidosEquipo.forEach(
-        (partidoFbib) => {
-          const existente =
-            existentesPorFbib.get(
-              partidoFbib
-                .partidoFbibId,
-            );
+  const marcaEliminada =
+    anterior.mostrarMarcaEstado === true &&
+    actualizado.mostrarMarcaEstado === false;
 
-          if (existente) {
-            resultado.push(
-              completarPartidoExistente(
-                existente,
-                partidoFbib,
-                equipo,
-              ),
-            );
+  const datosOriginales =
+    anterior.datosOriginales ??
+    obtenerDatosOriginales(anterior);
 
-            idsUtilizados.add(
-              existente.id,
-            );
-          } else {
-            resultado.push(
-              convertirPartidoFbib(
-                partidoFbib,
-                equipo,
-                resultado.length + 1,
-              ),
-            );
-          }
+  const cambiosAnteriores =
+    anterior.camposModificados ??
+    [];
 
-          partidosFbibUtilizados.add(
-            partidoFbib
-              .partidoFbibId,
-          );
-        },
-      );
+  const cambiosAcumulados =
+    new Set<CampoModificadoPartido>([
+      ...cambiosAnteriores,
+      ...camposModificados,
+    ]);
 
-      partidosManuales.forEach(
-        (partidoManual) => {
-          if (
-            idsUtilizados.has(
-              partidoManual.id,
-            )
-          ) {
-            return;
-          }
+  /*
+   * No sustituimos los estados cancelado
+   * y aplazado cuando se modifica un dato.
+   */
 
-          resultado.push({
-            ...partidoManual,
+  let estado: EstadoPartidoPublicacion =
+    actualizado.estado;
 
-            equipoId:
-              equipo.id,
+  if (
+    camposModificados.length > 0 &&
+    estado === "partido" &&
+    !estadoRestablecido
+  ) {
+    estado = "modificado";
+  }
 
-            equipoFbibId:
-              partidoManual
-                .equipoFbibId ??
-              equipo.idEquipoFbib,
+  if (
+    estadoRestablecido ||
+    marcaEliminada
+  ) {
+    cambiosAcumulados.clear();
+  }
 
-            imagenEquipo:
-              partidoManual
-                .imagenEquipo ??
-              equipo.imagen,
+  const mostrarMarcaEstado =
+    marcaEliminada ||
+    estadoRestablecido
+      ? false
+      : estado !== "partido";
 
-            nombreEquipo:
-              partidoManual
-                .nombreEquipo
-                .trim() ||
-              equipo.nombre,
-          });
+  return actualizarEscudos({
+    ...actualizado,
 
-          idsUtilizados.add(
-            partidoManual.id,
-          );
-        },
-      );
+    estado,
 
-      const tienePartido =
-        partidosEquipo.length >
-          0 ||
-        partidosManuales.length >
-          0;
+    datosOriginales,
 
-      if (tienePartido) {
-        return;
-      }
+    camposModificados:
+      [...cambiosAcumulados],
 
-      const descansoExistente =
-        partidosExistentes.find(
-          (partido) =>
-            partido.equipoId ===
-              equipo.id &&
-            !partido.partidoFbibId &&
-            partido.estado ===
-              "descansa",
-        );
+    mostrarMarcaEstado,
 
-      if (descansoExistente) {
-        resultado.push(
-          completarFilaDescanso(
-            descansoExistente,
-            equipo,
-          ),
-        );
+    ultimaModificacion:
+      new Date().toISOString(),
+  });
+}
 
-        idsUtilizados.add(
-          descansoExistente.id,
-        );
+// ======================================================
+// FILTRAR PARTIDOS
+// ======================================================
 
-        return;
-      }
+function coincideEstado(
+  partido: PartidoPublicacion,
 
-      resultado.push(
-        crearFilaDescanso(
-          equipo,
-          fechaInicio,
-          fechaFin,
-          resultado.length + 1,
-        ),
-      );
-    },
-  );
+  filtro: FiltroEstado,
+): boolean {
+  if (filtro === "todos") {
+    return true;
+  }
 
-  partidosFbib.forEach(
-    (partidoFbib) => {
-      if (
-        partidosFbibUtilizados.has(
-          partidoFbib
-            .partidoFbibId,
-        )
-      ) {
-        return;
-      }
+  if (filtro === "ocultos") {
+    return !partido.visible;
+  }
 
-      const existente =
-        existentesPorFbib.get(
-          partidoFbib
-            .partidoFbibId,
-        );
-
-      if (existente) {
-        resultado.push(
-          completarPartidoExistente(
-            existente,
-            partidoFbib,
-            null,
-          ),
-        );
-
-        idsUtilizados.add(
-          existente.id,
-        );
-      } else {
-        resultado.push(
-          convertirPartidoFbib(
-            partidoFbib,
-            null,
-            resultado.length + 1,
-          ),
-        );
-      }
-    },
-  );
-
-  partidosExistentes.forEach(
-    (partido) => {
-      if (
-        idsUtilizados.has(
-          partido.id,
-        )
-      ) {
-        return;
-      }
-
-      const perteneceAEquipoActual =
-        Boolean(
-          partido.equipoId &&
-          idsEquipos.has(
-            partido.equipoId,
-          ),
-        );
-
-      if (
-        perteneceAEquipoActual
-      ) {
-        return;
-      }
-
-      if (
-        partido.origen !==
-        "manual"
-      ) {
-        return;
-      }
-
-      resultado.push(
-        partido,
-      );
-
-      idsUtilizados.add(
-        partido.id,
-      );
-    },
-  );
-
-  return normalizarOrden(
-    resultado,
+  return (
+    partido.estado === filtro
   );
 }
 
+function coincideBusqueda(
+  partido: PartidoPublicacion,
+
+  busqueda: string,
+): boolean {
+  const consulta =
+    normalizarTexto(busqueda);
+
+  if (!consulta) {
+    return true;
+  }
+
+  const texto = normalizarTexto(
+    [
+      partido.nombreEquipo,
+
+      partido.nombreRival,
+
+      partido.categoria,
+
+      partido.competicion,
+
+      partido.nivel,
+
+      partido.grupo,
+
+      partido.jornada,
+
+      partido.fecha,
+
+      partido.fecha
+        ? formatearFecha(partido.fecha)
+        : "",
+
+      partido.hora,
+
+      partido.campo,
+
+      partido.pabellon,
+
+      partido.municipio,
+
+      partido.direccion,
+
+      partido.equipacion,
+
+      NOMBRES_ORIGEN[partido.origen],
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+
+  return consulta
+    .split(/\s+/)
+    .every(
+      (palabra) =>
+        texto.includes(palabra),
+    );
+}
+
+// ======================================================
+// COMPONENTE PRINCIPAL
+// ======================================================
+
 export default function EditorPartidosPublicacion({
   fechaInicio,
+
   fechaFin,
+
   partidos,
-  partidosPorImagen,
+
   alCambiar,
+
   deshabilitado = false,
 }: Propiedades) {
+  // ====================================================
+  // ESTADOS
+  // ====================================================
+
   const [
-    cargandoFbib,
-    setCargandoFbib,
-  ] = useState(false);
+    busqueda,
+    setBusqueda,
+  ] = useState("");
+
+  const [
+    filtroEstado,
+    setFiltroEstado,
+  ] = useState<FiltroEstado>("todos");
+
+  const [
+    filtroOrigen,
+    setFiltroOrigen,
+  ] = useState<FiltroOrigen>("todos");
 
   const [
     formularioManualAbierto,
@@ -578,164 +639,208 @@ export default function EditorPartidosPublicacion({
   ] = useState(false);
 
   const [
-    error,
-    setError,
-  ] = useState<
-    string | null
-  >(null);
+    partidoAEliminar,
+    setPartidoAEliminar,
+  ] = useState<PartidoPublicacion | null>(
+    null,
+  );
 
   const [
     mensaje,
     setMensaje,
-  ] = useState<
-    string | null
-  >(null);
+  ] = useState<string | null>(null);
 
-  const partidosOrdenados =
-    [...partidos].sort(
-      (
-        partidoA,
-        partidoB,
-      ) =>
-        partidoA.orden -
-        partidoB.orden,
-    );
+  const [
+    error,
+    setError,
+  ] = useState<string | null>(null);
 
-  const partidosVisibles =
+  // ====================================================
+  // PARTIDOS ORDENADOS
+  // ====================================================
+
+  const partidosOrdenados = useMemo(
+    () =>
+      [...partidos]
+        .filter(
+          (partido) =>
+            partido.estado !== "descansa",
+        )
+        .sort(
+          (primero, segundo) =>
+            primero.orden - segundo.orden,
+        ),
+
+    [partidos],
+  );
+
+  // ====================================================
+  // PARTIDOS FILTRADOS
+  // ====================================================
+
+  const partidosFiltrados = useMemo(
+    () =>
+      partidosOrdenados.filter(
+        (partido) => {
+          if (
+            filtroOrigen !== "todos" &&
+            partido.origen !== filtroOrigen
+          ) {
+            return false;
+          }
+
+          if (
+            !coincideEstado(
+              partido,
+              filtroEstado,
+            )
+          ) {
+            return false;
+          }
+
+          return coincideBusqueda(
+            partido,
+            busqueda,
+          );
+        },
+      ),
+
+    [
+      partidosOrdenados,
+      filtroEstado,
+      filtroOrigen,
+      busqueda,
+    ],
+  );
+
+  // ====================================================
+  // CONTADORES
+  // ====================================================
+
+  const totalVisibles =
+    partidosOrdenados.filter(
+      (partido) => partido.visible,
+    ).length;
+
+  const totalOcultos =
+    partidosOrdenados.length -
+    totalVisibles;
+
+  const totalFbib =
     partidosOrdenados.filter(
       (partido) =>
-        partido.visible,
-    );
+        partido.origen === "fbib",
+    ).length;
 
-  const totalPaginas =
-    partidosVisibles.length === 0
-      ? 0
-      : Math.ceil(
-          partidosVisibles.length /
-            partidosPorImagen,
-        );
+  const totalCba =
+    partidosOrdenados.filter(
+      (partido) =>
+        partido.origen === "cba",
+    ).length;
 
-  const cargarDesdeFbib =
-    async () => {
-      if (
-        !fechaInicio ||
-        !fechaFin ||
-        cargandoFbib ||
-        deshabilitado
-      ) {
-        return;
-      }
+  const totalManuales =
+    partidosOrdenados.filter(
+      (partido) =>
+        partido.origen === "manual",
+    ).length;
 
-      try {
-        setCargandoFbib(true);
-        setError(null);
-        setMensaje(null);
+  const totalPorEstado: Record<
+    FiltroEstado,
+    number
+  > = {
+    todos:
+      partidosOrdenados.length,
 
-        const parametros =
-          new URLSearchParams({
-            fechaInicio,
-            fechaFin,
-          });
+    partido:
+      partidosOrdenados.filter(
+        (partido) =>
+          partido.estado === "partido",
+      ).length,
 
-        const [
-          respuesta,
-          equiposClub,
-        ] =
-          await Promise.all([
-            fetch(
-              `/api/panel/publicaciones/partidos/cargar-fbib?${parametros.toString()}`,
-              {
-                method: "GET",
-                credentials:
-                  "same-origin",
-                headers: {
-                  Accept:
-                    "application/json",
-                },
-              },
-            ),
+    modificado:
+      partidosOrdenados.filter(
+        (partido) =>
+          partido.estado === "modificado",
+      ).length,
 
-            solicitarEquipos(),
-          ]);
+    cancelado:
+      partidosOrdenados.filter(
+        (partido) =>
+          partido.estado === "cancelado",
+      ).length,
 
-        const contenido =
-          (await respuesta.json()) as
-            RespuestaPartidosPeriodoFbib;
+    aplazado:
+      partidosOrdenados.filter(
+        (partido) =>
+          partido.estado === "aplazado",
+      ).length,
 
-        if (
-          !respuesta.ok ||
-          !contenido.ok ||
-          !contenido.data
-        ) {
-          throw new Error(
-            contenido.error ??
-              "No se han podido cargar los partidos.",
-          );
-        }
+    ocultos:
+      totalOcultos,
+  };
 
-        if (
-          equiposClub.length ===
-          0
-        ) {
-          throw new Error(
-            "No hay equipos registrados en la temporada activa.",
-          );
-        }
+  const hayFiltros =
+    busqueda.trim() !== "" ||
+    filtroEstado !== "todos" ||
+    filtroOrigen !== "todos";
 
-        const siguientesPartidos =
-          generarListadoCompleto(
-            equiposClub,
-            contenido.data
-              .partidos,
-            partidosOrdenados,
-            fechaInicio,
-            fechaFin,
-          );
+  // ====================================================
+  // NOTIFICACIONES
+  // ====================================================
 
-        alCambiar(
-          siguientesPartidos,
-        );
+  function limpiarMensajes() {
+    setMensaje(null);
 
-        const totalDescansos =
-          siguientesPartidos.filter(
-            (partido) =>
-              partido.estado ===
-              "descansa",
-          ).length;
+    setError(null);
+  }
 
-        const totalConPartido =
-          equiposClub.length -
-          totalDescansos;
+  // ====================================================
+  // ACTUALIZAR UN PARTIDO
+  // ====================================================
 
-        setMensaje(
-          `Se han cargado ${equiposClub.length} equipos: ${totalConPartido} con partido y ${totalDescansos} que descansan.`,
-        );
-      } catch (error) {
-        console.error(
-          "Error cargando los equipos y partidos para la publicación:",
-          error,
-        );
+  function actualizarPartido(
+    partidoActualizado: PartidoPublicacion,
+  ) {
+    if (deshabilitado) {
+      return;
+    }
 
-        setError(
-          error instanceof Error
-            ? error.message
-            : "No se han podido cargar los equipos y partidos.",
-        );
-      } finally {
-        setCargandoFbib(false);
-      }
-    };
+    const partidoAnterior =
+      partidosOrdenados.find(
+        (partido) =>
+          partido.id === partidoActualizado.id,
+      );
 
-  const actualizarPartido = (
-    partidoActualizado:
-      PartidoPublicacion,
-  ) => {
+    if (!partidoAnterior) {
+      return;
+    }
+
+    /*
+     * El estado descanso ya no está permitido,
+     * aunque se conserve en los tipos antiguos.
+     */
+
+    if (
+      partidoActualizado.estado === "descansa"
+    ) {
+      setError(
+        "No se pueden añadir equipos que descansan. Puedes ocultar el partido si no quieres mostrarlo.",
+      );
+
+      return;
+    }
+
+    const siguientePartido =
+      prepararPartidoActualizado(
+        partidoAnterior,
+        partidoActualizado,
+      );
+
     const siguientesPartidos =
       partidosOrdenados.map(
         (partido) =>
-          partido.id ===
-          partidoActualizado.id
-            ? partidoActualizado
+          partido.id === siguientePartido.id
+            ? siguientePartido
             : partido,
       );
 
@@ -745,32 +850,46 @@ export default function EditorPartidosPublicacion({
       ),
     );
 
-    setMensaje(null);
-    setError(null);
-  };
+    limpiarMensajes();
+  }
 
-  const moverPartido = (
-    indice: number,
+  // ====================================================
+  // CAMBIAR POSICIÓN
+  // ====================================================
+
+  function moverPartido(
+    partidoId: string,
+
     direccion: -1 | 1,
-  ) => {
+  ) {
+    if (deshabilitado) {
+      return;
+    }
+
+    const indice =
+      partidosOrdenados.findIndex(
+        (partido) =>
+          partido.id === partidoId,
+      );
+
+    if (indice === -1) {
+      return;
+    }
+
     const nuevoIndice =
       indice + direccion;
 
     if (
       nuevoIndice < 0 ||
-      nuevoIndice >=
-        partidosOrdenados.length
+      nuevoIndice >= partidosOrdenados.length
     ) {
       return;
     }
 
-    const siguientesPartidos = [
-      ...partidosOrdenados,
-    ];
+    const siguientesPartidos =
+      [...partidosOrdenados];
 
-    const [
-      partidoMovido,
-    ] =
+    const [partidoMovido] =
       siguientesPartidos.splice(
         indice,
         1,
@@ -778,7 +897,9 @@ export default function EditorPartidosPublicacion({
 
     siguientesPartidos.splice(
       nuevoIndice,
+
       0,
+
       partidoMovido,
     );
 
@@ -788,299 +909,828 @@ export default function EditorPartidosPublicacion({
       ),
     );
 
-    setMensaje(null);
-  };
+    limpiarMensajes();
+  }
 
-  const eliminarPartido = (
-    partidoId: string,
-  ) => {
-    const partido =
-      partidosOrdenados.find(
-        (elemento) =>
-          elemento.id ===
-          partidoId,
-      );
+  // ====================================================
+  // VISIBILIDAD GENERAL
+  // ====================================================
 
-    if (!partido) {
-      return;
-    }
-
-    const nombre =
-      partido.nombreEquipo ||
-      "esta fila";
-
-    const confirmado =
-      window.confirm(
-        `¿Quieres eliminar ${nombre} de la publicación?`,
-      );
-
-    if (!confirmado) {
+  function cambiarVisibilidadTodos(
+    visible: boolean,
+  ) {
+    if (deshabilitado) {
       return;
     }
 
     alCambiar(
       normalizarOrden(
-        partidosOrdenados.filter(
-          (elemento) =>
-            elemento.id !==
-            partidoId,
+        partidosOrdenados.map(
+          (partido) => ({
+            ...partido,
+
+            visible,
+          }),
         ),
       ),
-    );
-
-    setMensaje(null);
-    setError(null);
-  };
-
-  const anadirPartidoManual = (
-    partido:
-      PartidoPublicacion,
-  ) => {
-    const siguientesPartidos =
-      partidosOrdenados.filter(
-        (existente) =>
-          !(
-            existente.equipoId &&
-            existente.equipoId ===
-              partido.equipoId &&
-            existente.estado ===
-              "descansa" &&
-            !existente.partidoFbibId
-          ),
-      );
-
-    alCambiar(
-      normalizarOrden([
-        ...siguientesPartidos,
-        partido,
-      ]),
-    );
-
-    setFormularioManualAbierto(
-      false,
     );
 
     setError(null);
 
     setMensaje(
-      "El partido se ha añadido a la publicación.",
+      visible
+        ? "Todos los partidos están visibles en la publicación."
+        : "Todos los partidos se han ocultado de la publicación.",
     );
-  };
+  }
+
+  // ====================================================
+  // ELIMINAR U OCULTAR PARTIDO
+  // ====================================================
+
+  function solicitarEliminarPartido(
+    partido: PartidoPublicacion,
+  ) {
+    if (deshabilitado) {
+      return;
+    }
+
+    limpiarMensajes();
+
+    setPartidoAEliminar(partido);
+  }
+
+  function confirmarEliminarPartido() {
+    if (
+      deshabilitado ||
+      !partidoAEliminar
+    ) {
+      return;
+    }
+
+    /*
+     * Los partidos importados se ocultan
+     * en lugar de eliminarse.
+     *
+     * Así evitamos que aparezcan de nuevo
+     * al actualizar los partidos del origen.
+     *
+     * Los partidos manuales sí se eliminan
+     * completamente del proyecto.
+     */
+
+    if (
+      partidoAEliminar.origen !== "manual"
+    ) {
+      const siguientesPartidos =
+        partidosOrdenados.map(
+          (partido) =>
+            partido.id === partidoAEliminar.id
+              ? {
+                  ...partido,
+
+                  visible: false,
+                }
+              : partido,
+        );
+
+      alCambiar(
+        normalizarOrden(
+          siguientesPartidos,
+        ),
+      );
+
+      setMensaje(
+        "El partido se ha ocultado de la imagen.",
+      );
+    } else {
+      alCambiar(
+        normalizarOrden(
+          partidosOrdenados.filter(
+            (partido) =>
+              partido.id !== partidoAEliminar.id,
+          ),
+        ),
+      );
+
+      setMensaje(
+        "El partido manual se ha eliminado del proyecto.",
+      );
+    }
+
+    setPartidoAEliminar(null);
+
+    setError(null);
+  }
+
+  // ====================================================
+  // AÑADIR PARTIDO MANUAL
+  // ====================================================
+
+  function anadirPartidoManual(
+    partido: PartidoPublicacion,
+  ) {
+    if (deshabilitado) {
+      return;
+    }
+
+    if (
+      partidosOrdenados.length >=
+      MAXIMO_PARTIDOS
+    ) {
+      setError(
+        `La publicación no puede superar los ${MAXIMO_PARTIDOS} partidos.`,
+      );
+
+      return;
+    }
+
+    if (partido.estado === "descansa") {
+      setError(
+        "Solo se pueden añadir equipos que tengan partido.",
+      );
+
+      return;
+    }
+
+    if (
+      !partido.nombreEquipo.trim() ||
+      !partido.nombreRival.trim()
+    ) {
+      setError(
+        "Debes indicar los dos equipos del partido.",
+      );
+
+      return;
+    }
+
+    if (
+      !partido.fecha &&
+      partido.estado !== "cancelado" &&
+      partido.estado !== "aplazado"
+    ) {
+      setError(
+        "Debes indicar la fecha del partido.",
+      );
+
+      return;
+    }
+
+    const nuevoPartido =
+      actualizarEscudos({
+        ...partido,
+
+        id: `manual-${crypto.randomUUID()}`,
+
+        origen: "manual",
+
+        partidoFbibId: null,
+
+        idPartidoFbib: null,
+
+        idRegistro: null,
+
+        orden:
+          partidosOrdenados.length + 1,
+
+        visible: true,
+
+        datosOriginales:
+          obtenerDatosOriginales(partido),
+
+        camposModificados: [],
+
+        mostrarMarcaEstado:
+          partido.estado !== "partido",
+
+        ultimaModificacion: null,
+      });
+
+    alCambiar(
+      normalizarOrden([
+        ...partidosOrdenados,
+
+        nuevoPartido,
+      ]),
+    );
+
+    setFormularioManualAbierto(false);
+
+    setBusqueda("");
+
+    setFiltroEstado("todos");
+
+    setFiltroOrigen("todos");
+
+    setError(null);
+
+    setMensaje(
+      "El partido se ha añadido al proyecto.",
+    );
+  }
+
+  // ====================================================
+  // LIMPIAR FILTROS
+  // ====================================================
+
+  function limpiarFiltros() {
+    setBusqueda("");
+
+    setFiltroEstado("todos");
+
+    setFiltroOrigen("todos");
+  }
+
+  // ====================================================
+  // INTERFAZ
+  // ====================================================
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-lowest shadow-sm">
-      <div className="flex flex-col gap-4 border-b border-outline-variant/60 px-5 py-5 sm:flex-row sm:items-start sm:justify-between sm:px-6">
-        <div>
-          <h2 className="text-xl font-bold text-on-surface">
-            Equipos y partidos
-          </h2>
+    <section className="min-w-0 space-y-4">
 
-          <p className="mt-1 text-sm text-on-surface-variant">
-            Carga todos los equipos del
-            club. Los que no tengan partido
-            durante el periodo aparecerán
-            como descanso.
-          </p>
-        </div>
+      {/* ===============================================
+          CABECERA DEL LISTADO
+      =============================================== */}
 
-        <div className="flex flex-col gap-2 sm:flex-row">
+      <div className="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-4 shadow-sm sm:p-5">
+
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+
+          <div>
+            <h3 className="font-bold text-on-surface">
+              Gestionar partidos
+            </h3>
+
+            <div className="mt-1 flex items-center gap-1.5 text-xs text-on-surface-variant">
+
+              <Icono
+                nombre="calendario"
+                clase="h-3.5 w-3.5"
+              />
+
+              {formatearFecha(fechaInicio)}
+              {" – "}
+              {formatearFecha(fechaFin)}
+            </div>
+          </div>
+
           <button
             type="button"
+            disabled={
+              deshabilitado ||
+              formularioManualAbierto ||
+              partidosOrdenados.length >= MAXIMO_PARTIDOS
+            }
+            onClick={() => {
+              limpiarMensajes();
+
+              setFormularioManualAbierto(true);
+            }}
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Icono
+              nombre="mas"
+              clase="h-4 w-4"
+            />
+
+            Añadir partido
+          </button>
+        </div>
+
+        {/* ORIGEN DE LOS PARTIDOS */}
+
+        <div className="mt-4 grid grid-cols-3 gap-2">
+
+          <button
+            type="button"
+            aria-pressed={
+              filtroOrigen === "fbib"
+            }
             onClick={() =>
-              setFormularioManualAbierto(
-                true,
+              setFiltroOrigen(
+                filtroOrigen === "fbib"
+                  ? "todos"
+                  : "fbib",
               )
             }
-            disabled={
-              deshabilitado ||
-              cargandoFbib ||
-              formularioManualAbierto
-            }
-            className="min-h-11 rounded-xl border border-outline-variant px-4 py-2 text-sm font-bold text-on-surface transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+            className={`rounded-xl border p-3 text-left transition ${
+              filtroOrigen === "fbib"
+                ? "border-primary bg-primary-container"
+                : "border-transparent bg-surface-container-low hover:border-primary/30"
+            }`}
           >
-            Añadir manualmente
+            <p className="text-lg font-black text-primary">
+              {totalFbib}
+            </p>
+
+            <p className="text-xs text-on-surface-variant">
+              FBIB
+            </p>
           </button>
 
           <button
             type="button"
-            onClick={
-              cargarDesdeFbib
+            aria-pressed={
+              filtroOrigen === "cba"
             }
-            disabled={
-              deshabilitado ||
-              cargandoFbib ||
-              !fechaInicio ||
-              !fechaFin
+            onClick={() =>
+              setFiltroOrigen(
+                filtroOrigen === "cba"
+                  ? "todos"
+                  : "cba",
+              )
             }
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-on-primary transition-colors hover:bg-on-primary-container disabled:cursor-not-allowed disabled:opacity-50"
+            className={`rounded-xl border p-3 text-left transition ${
+              filtroOrigen === "cba"
+                ? "border-primary bg-primary-container"
+                : "border-transparent bg-surface-container-low hover:border-primary/30"
+            }`}
           >
-            {cargandoFbib && (
-              <span
-                className="h-4 w-4 animate-spin rounded-full border-2 border-on-primary/40 border-t-on-primary"
-                aria-hidden="true"
-              />
-            )}
+            <p className="text-lg font-black text-primary">
+              {totalCba}
+            </p>
 
-            {cargandoFbib
-              ? "Cargando equipos..."
-              : partidos.length > 0
-                ? "Actualizar equipos y partidos"
-                : "Cargar equipos y partidos"}
+            <p className="text-xs text-on-surface-variant">
+              Club
+            </p>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={
+              filtroOrigen === "manual"
+            }
+            onClick={() =>
+              setFiltroOrigen(
+                filtroOrigen === "manual"
+                  ? "todos"
+                  : "manual",
+              )
+            }
+            className={`rounded-xl border p-3 text-left transition ${
+              filtroOrigen === "manual"
+                ? "border-primary bg-primary-container"
+                : "border-transparent bg-surface-container-low hover:border-primary/30"
+            }`}
+          >
+            <p className="text-lg font-black text-primary">
+              {totalManuales}
+            </p>
+
+            <p className="text-xs text-on-surface-variant">
+              Manuales
+            </p>
           </button>
         </div>
-      </div>
 
-      <div className="border-b border-outline-variant/60 bg-surface-container-low px-5 py-3 sm:px-6">
-        <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold text-on-surface-variant">
-          <span>
-            {partidos.length}{" "}
-            {partidos.length === 1
-              ? "fila"
-              : "filas"}
-          </span>
+        {/* BUSCADOR */}
 
-          <span>
-            {partidosVisibles.length}{" "}
-            visibles
-          </span>
+        <div className="relative mt-4">
 
-          <span>
-            {
-              partidosOrdenados.filter(
-                (partido) =>
-                  partido.estado ===
-                  "descansa",
-              ).length
-            }{" "}
-            descansan
-          </span>
-
-          <span>
-            {totalPaginas}{" "}
-            {totalPaginas === 1
-              ? "imagen"
-              : "imágenes"}
-          </span>
-        </div>
-      </div>
-
-      <div className="p-5 sm:p-6">
-        {error && (
-          <div
-            className="mb-5 rounded-xl border border-error/40 bg-error-container px-4 py-3 text-sm text-on-error-container"
-            role="alert"
-          >
-            <p className="font-bold">
-              No se han podido cargar los
-              equipos y partidos
-            </p>
-
-            <p className="mt-1">
-              {error}
-            </p>
-          </div>
-        )}
-
-        {mensaje && (
-          <div
-            className="mb-5 rounded-xl border border-success/30 bg-success-container px-4 py-3 text-sm text-on-success-container"
-            role="status"
-          >
-            {mensaje}
-          </div>
-        )}
-
-        {formularioManualAbierto && (
-          <div className="mb-5">
-            <FormularioPartidoManual
-              orden={
-                partidosOrdenados.length +
-                1
-              }
-              alAnadir={
-                anadirPartidoManual
-              }
-              alCancelar={() =>
-                setFormularioManualAbierto(
-                  false,
-                )
-              }
-              deshabilitado={
-                deshabilitado ||
-                cargandoFbib
-              }
+          <div className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-on-surface-variant">
+            <Icono
+              nombre="buscar"
+              clase="h-4 w-4"
             />
           </div>
-        )}
 
-        {partidosOrdenados.length >
-        0 ? (
-          <div className="grid gap-3">
-            {partidosOrdenados.map(
-              (
-                partido,
-                indice,
-              ) => (
-                <FilaPartidoPublicacion
-                  key={
-                    partido.id
-                  }
-                  partido={
-                    partido
-                  }
-                  esPrimero={
-                    indice === 0
-                  }
-                  esUltimo={
-                    indice ===
-                    partidosOrdenados.length -
-                      1
-                  }
-                  alActualizar={
-                    actualizarPartido
-                  }
-                  alSubir={() =>
-                    moverPartido(
-                      indice,
-                      -1,
-                    )
-                  }
-                  alBajar={() =>
-                    moverPartido(
-                      indice,
-                      1,
-                    )
-                  }
-                  alEliminar={() =>
-                    eliminarPartido(
-                      partido.id,
-                    )
-                  }
-                  deshabilitado={
-                    deshabilitado ||
-                    cargandoFbib
-                  }
-                />
-              ),
-            )}
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-dashed border-outline-variant bg-surface-container-low px-5 py-10 text-center">
-            <p className="text-sm font-bold text-on-surface">
-              Todavía no se han cargado los
-              equipos
-            </p>
+          <input
+            type="search"
+            value={busqueda}
+            onChange={(evento) =>
+              setBusqueda(evento.target.value)
+            }
+            placeholder="Buscar equipo, rival o categoría..."
+            aria-label="Buscar partidos"
+            className="h-11 w-full rounded-xl border border-outline-variant bg-surface-container-low pl-10 pr-3 text-sm text-on-surface outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10"
+          />
+        </div>
 
-            <p className="mx-auto mt-1 max-w-md text-xs leading-5 text-on-surface-variant">
-              Selecciona un periodo y pulsa
-              “Cargar equipos y partidos”.
-              Los equipos sin partido
-              aparecerán automáticamente
-              como descanso.
-            </p>
-          </div>
+        {/* FILTROS DE ESTADO */}
+
+        <div className="mt-3 flex flex-wrap gap-1.5">
+
+          {FILTROS_ESTADO.map(
+            (filtro) => (
+              <button
+                key={filtro.valor}
+                type="button"
+                aria-pressed={
+                  filtroEstado === filtro.valor
+                }
+                onClick={() =>
+                  setFiltroEstado(
+                    filtro.valor,
+                  )
+                }
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-semibold transition ${
+                  filtroEstado === filtro.valor
+                    ? "bg-primary text-on-primary"
+                    : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high"
+                }`}
+              >
+                {filtro.nombre}
+
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] ${
+                    filtroEstado === filtro.valor
+                      ? "bg-white/15"
+                      : "bg-surface-container-high"
+                  }`}
+                >
+                  {totalPorEstado[filtro.valor]}
+                </span>
+              </button>
+            ),
+          )}
+        </div>
+
+        {/* LIMPIAR FILTROS */}
+
+        {hayFiltros && (
+          <button
+            type="button"
+            onClick={limpiarFiltros}
+            className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+          >
+            <Icono
+              nombre="cerrar"
+              clase="h-3.5 w-3.5"
+            />
+
+            Limpiar filtros
+          </button>
         )}
       </div>
+
+      {/* ===============================================
+          MENSAJES
+      =============================================== */}
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-error/30 bg-error-container p-3 text-sm text-on-error-container"
+        >
+          <Icono
+            nombre="alerta"
+            clase="h-5 w-5 shrink-0"
+          />
+
+          <p className="flex-1">
+            {error}
+          </p>
+
+          <button
+            type="button"
+            aria-label="Cerrar aviso"
+            onClick={() => setError(null)}
+          >
+            <Icono
+              nombre="cerrar"
+              clase="h-4 w-4"
+            />
+          </button>
+        </div>
+      )}
+
+      {mensaje && (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-3 rounded-xl border border-primary/20 bg-primary-container/40 p-3 text-sm text-on-surface"
+        >
+          <p>
+            {mensaje}
+          </p>
+
+          <button
+            type="button"
+            aria-label="Cerrar mensaje"
+            onClick={() =>
+              setMensaje(null)
+            }
+          >
+            <Icono
+              nombre="cerrar"
+              clase="h-4 w-4"
+            />
+          </button>
+        </div>
+      )}
+
+      {/* ===============================================
+          FORMULARIO MANUAL
+      =============================================== */}
+
+      {formularioManualAbierto && (
+        <div className="rounded-2xl border border-primary/30 bg-surface-container-lowest p-4 shadow-sm">
+
+          <FormularioPartidoManual
+            orden={
+              partidosOrdenados.length + 1
+            }
+            alAnadir={
+              anadirPartidoManual
+            }
+            alCancelar={() => {
+              setFormularioManualAbierto(false);
+
+              limpiarMensajes();
+            }}
+            deshabilitado={
+              deshabilitado
+            }
+          />
+        </div>
+      )}
+
+      {/* ===============================================
+          ACCIONES GENERALES
+      =============================================== */}
+
+      {partidosOrdenados.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+
+          <div>
+            <p className="text-xs font-semibold text-on-surface">
+              {partidosFiltrados.length} de{" "}
+              {partidosOrdenados.length} partidos
+            </p>
+
+            <p className="mt-0.5 text-[11px] text-on-surface-variant">
+              {totalVisibles} visibles
+              {" · "}
+              {totalOcultos} ocultos
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+
+            <button
+              type="button"
+              title="Mostrar todos los partidos"
+              aria-label="Mostrar todos los partidos"
+              disabled={
+                deshabilitado ||
+                totalOcultos === 0
+              }
+              onClick={() =>
+                cambiarVisibilidadTodos(true)
+              }
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-outline-variant px-2.5 text-[11px] font-semibold text-on-surface-variant transition hover:border-primary hover:text-primary disabled:opacity-35"
+            >
+              <Icono
+                nombre="ojo"
+                clase="h-4 w-4"
+              />
+
+              Mostrar todos
+            </button>
+
+            <button
+              type="button"
+              title="Ocultar todos los partidos"
+              aria-label="Ocultar todos los partidos"
+              disabled={
+                deshabilitado ||
+                totalVisibles === 0
+              }
+              onClick={() => {
+                const confirmado =
+                  window.confirm(
+                    "¿Quieres ocultar todos los partidos de la imagen?",
+                  );
+
+                if (confirmado) {
+                  cambiarVisibilidadTodos(false);
+                }
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-outline-variant px-2.5 text-[11px] font-semibold text-on-surface-variant transition hover:border-primary hover:text-primary disabled:opacity-35"
+            >
+              <Icono
+                nombre="ojo-cerrado"
+                clase="h-4 w-4"
+              />
+
+              Ocultar todos
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ===============================================
+          LISTADO DE PARTIDOS
+      =============================================== */}
+
+      {partidosFiltrados.length > 0 && (
+        <div className="space-y-2.5">
+
+          {partidosFiltrados.map(
+            (partido) => {
+              const indiceReal =
+                partidosOrdenados.findIndex(
+                  (elemento) =>
+                    elemento.id === partido.id,
+                );
+
+              return (
+                <div
+                  key={partido.id}
+                  className="min-w-0"
+                >
+                  <FilaPartidoPublicacion
+                    partido={partido}
+
+                    esPrimero={
+                      indiceReal === 0
+                    }
+
+                    esUltimo={
+                      indiceReal ===
+                      partidosOrdenados.length - 1
+                    }
+
+                    alActualizar={
+                      actualizarPartido
+                    }
+
+                    alSubir={() =>
+                      moverPartido(
+                        partido.id,
+                        -1,
+                      )
+                    }
+
+                    alBajar={() =>
+                      moverPartido(
+                        partido.id,
+                        1,
+                      )
+                    }
+
+                    alEliminar={() =>
+                      solicitarEliminarPartido(
+                        partido,
+                      )
+                    }
+
+                    deshabilitado={
+                      deshabilitado
+                    }
+                  />
+                </div>
+              );
+            },
+          )}
+        </div>
+      )}
+
+      {/* ===============================================
+          LISTADO VACÍO
+      =============================================== */}
+
+      {partidosFiltrados.length === 0 &&
+        !formularioManualAbierto && (
+          <div className="rounded-2xl border border-dashed border-outline-variant bg-surface-container-lowest px-5 py-10 text-center">
+
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary-container text-on-primary-container">
+              <Icono
+                nombre={
+                  hayFiltros
+                    ? "buscar"
+                    : "calendario"
+                }
+                clase="h-6 w-6"
+              />
+            </div>
+
+            <h3 className="mt-4 font-bold text-on-surface">
+              {hayFiltros
+                ? "No se han encontrado partidos"
+                : "No hay partidos en este proyecto"}
+            </h3>
+
+            <p className="mx-auto mt-2 max-w-sm text-xs leading-5 text-on-surface-variant">
+              {hayFiltros
+                ? "Prueba con otro equipo, categoría o estado."
+                : "Puedes actualizar los partidos desde el botón superior del proyecto o añadir un partido manualmente."}
+            </p>
+
+            {hayFiltros ? (
+              <button
+                type="button"
+                onClick={limpiarFiltros}
+                className="mt-4 rounded-lg border border-primary px-4 py-2 text-xs font-bold text-primary"
+              >
+                Limpiar filtros
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={deshabilitado}
+                onClick={() =>
+                  setFormularioManualAbierto(true)
+                }
+                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-xs font-bold text-on-primary disabled:opacity-40"
+              >
+                <Icono
+                  nombre="mas"
+                  clase="h-4 w-4"
+                />
+
+                Añadir partido
+              </button>
+            )}
+          </div>
+        )}
+
+      {/* ===============================================
+          CONFIRMACIÓN DE ELIMINACIÓN
+      =============================================== */}
+
+      {partidoAEliminar && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          onClick={(evento) => {
+            if (
+              evento.target ===
+              evento.currentTarget
+            ) {
+              setPartidoAEliminar(null);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-eliminar-partido"
+            className="w-full max-w-md rounded-2xl border border-outline-variant bg-surface-container-lowest p-5 shadow-2xl sm:p-6"
+          >
+            <h3
+              id="titulo-eliminar-partido"
+              className="text-lg font-bold text-on-surface"
+            >
+              {partidoAEliminar.origen === "manual"
+                ? "Eliminar partido"
+                : "Ocultar partido"}
+            </h3>
+
+            <p className="mt-2 text-sm leading-5 text-on-surface-variant">
+              {partidoAEliminar.origen === "manual"
+                ? "El partido se eliminará de este proyecto. Esta acción no modifica el calendario general del club."
+                : "El partido dejará de aparecer en la imagen, pero seguirá guardado en el proyecto para evitar que vuelva a mostrarse al actualizar los datos."}
+            </p>
+
+            <div className="mt-4 rounded-xl bg-surface-container-low p-3">
+
+              <p className="text-sm font-bold text-on-surface">
+                {partidoAEliminar.nombreEquipo}
+              </p>
+
+              <p className="mt-1 text-xs text-on-surface-variant">
+                vs. {partidoAEliminar.nombreRival}
+              </p>
+
+              <p className="mt-2 text-[11px] text-on-surface-variant">
+                Origen:{" "}
+                {NOMBRES_ORIGEN[
+                  partidoAEliminar.origen
+                ]}
+              </p>
+            </div>
+
+            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+
+              <button
+                type="button"
+                onClick={() =>
+                  setPartidoAEliminar(null)
+                }
+                className="min-h-10 rounded-xl border border-outline-variant px-4 text-sm font-semibold text-on-surface-variant"
+              >
+                Cancelar
+              </button>
+
+              <button
+                type="button"
+                disabled={deshabilitado}
+                onClick={
+                  confirmarEliminarPartido
+                }
+                className={`min-h-10 rounded-xl px-4 text-sm font-bold disabled:opacity-40 ${
+                  partidoAEliminar.origen === "manual"
+                    ? "bg-error text-on-error"
+                    : "bg-primary text-on-primary"
+                }`}
+              >
+                {partidoAEliminar.origen === "manual"
+                  ? "Eliminar partido"
+                  : "Ocultar partido"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </section>
   );
 }

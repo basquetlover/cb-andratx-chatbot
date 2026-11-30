@@ -1,5 +1,8 @@
+
 import type {
   ActualizarPublicacionPartidos,
+  CampoModificadoPartido,
+  DatosOriginalesPartidoPublicacion,
   ErrorCampoPublicacion,
   EstadoPartidoPublicacion,
   EstadoPublicacionPartidos,
@@ -11,13 +14,13 @@ import type {
 
 interface ResultadoValidacion {
   valido: boolean;
-
-  datos:
-    | ActualizarPublicacionPartidos
-    | null;
-
+  datos: ActualizarPublicacionPartidos | null;
   errores: ErrorCampoPublicacion[];
 }
+
+// ======================================================
+// CONFIGURACIÓN
+// ======================================================
 
 const IDIOMAS_PERMITIDOS =
   new Set<IdiomaPublicacionPartidos>([
@@ -40,17 +43,50 @@ const PLANTILLAS_PERMITIDAS =
 const ORIGENES_PARTIDO =
   new Set<OrigenPartidoPublicacion>([
     "fbib",
+    "cba",
     "manual",
   ]);
 
 const ESTADOS_PARTIDO =
   new Set<EstadoPartidoPublicacion>([
     "partido",
-    "descansa",
+    "modificado",
+    "cancelado",
     "aplazado",
+    "descansa",
+  ]);
+
+const CAMPOS_MODIFICABLES =
+  new Set<CampoModificadoPartido>([
+    "fecha",
+    "hora",
+    "campo",
+    "pabellon",
+    "municipio",
+    "direccion",
+    "localidad",
+    "codigoPostal",
+    "equipacion",
+    "nombreEquipo",
+    "nombreRival",
+    "categoria",
+    "competicion",
+    "nivel",
+    "grupo",
+    "jornada",
+    "local",
   ]);
 
 const MAXIMO_PARTIDOS = 100;
+
+// Valor conservado por compatibilidad con Supabase.
+// El nuevo generador no utiliza la paginación.
+
+const PARTIDOS_POR_IMAGEN_COMPATIBILIDAD = 20;
+
+// ======================================================
+// NORMALIZACIÓN DE VALORES
+// ======================================================
 
 function esObjeto(
   valor: unknown,
@@ -73,11 +109,7 @@ function convertirTexto(
 function convertirTextoNullable(
   valor: unknown,
 ): string | null {
-  const texto = convertirTexto(valor);
-
-  return texto.length > 0
-    ? texto
-    : null;
+  return convertirTexto(valor) || null;
 }
 
 function convertirBooleano(
@@ -111,34 +143,35 @@ function convertirEntero(
   return valor;
 }
 
+// ======================================================
+// FECHAS Y HORAS
+// ======================================================
+
 function esFechaIsoValida(
   valor: string,
 ): boolean {
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(valor)
-  ) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
     return false;
   }
 
-  const [
-    anioTexto,
-    mesTexto,
-    diaTexto,
-  ] = valor.split("-");
-
-  const anio = Number(anioTexto);
-  const mes = Number(mesTexto);
-  const dia = Number(diaTexto);
-
   const fecha = new Date(
-    Date.UTC(anio, mes - 1, dia),
+    `${valor}T12:00:00Z`,
   );
 
   return (
-    fecha.getUTCFullYear() === anio &&
-    fecha.getUTCMonth() === mes - 1 &&
-    fecha.getUTCDate() === dia
+    !Number.isNaN(fecha.getTime()) &&
+    fecha.toISOString().slice(0, 10) === valor
   );
+}
+
+function normalizarFecha(
+  valor: unknown,
+): string | null {
+  const fecha = convertirTextoNullable(valor);
+
+  return fecha && esFechaIsoValida(fecha)
+    ? fecha
+    : null;
 }
 
 function normalizarHora(
@@ -161,10 +194,36 @@ function normalizarHora(
   return `${coincidencia[1]}:${coincidencia[2]}`;
 }
 
+function normalizarFechaHora(
+  valor: unknown,
+): string | null {
+  const texto = convertirTextoNullable(valor);
+
+  if (!texto) {
+    return null;
+  }
+
+  const fecha = new Date(texto);
+
+  if (Number.isNaN(fecha.getTime())) {
+    return null;
+  }
+
+  return fecha.toISOString();
+}
+
+// ======================================================
+// VALIDACIÓN DE URL
+// ======================================================
+
 function esUrlPermitida(
   valor: string,
 ): boolean {
-  if (valor.startsWith("/")) {
+  if (
+    valor.startsWith("/") &&
+    !valor.startsWith("//") &&
+    !valor.includes("\\")
+  ) {
     return true;
   }
 
@@ -180,6 +239,10 @@ function esUrlPermitida(
   }
 }
 
+// ======================================================
+// GESTIÓN DE ERRORES
+// ======================================================
+
 function agregarError(
   errores: ErrorCampoPublicacion[],
   campo: string,
@@ -190,6 +253,139 @@ function agregarError(
     mensaje,
   });
 }
+
+function validarLongitud(
+  valor: string | null,
+  maximo: number,
+  campo: string,
+  errores: ErrorCampoPublicacion[],
+): void {
+  if (valor && valor.length > maximo) {
+    agregarError(
+      errores,
+      campo,
+      `El campo no puede superar los ${maximo} caracteres.`,
+    );
+  }
+}
+
+function validarUrlOpcional(
+  valor: unknown,
+  campo: string,
+  errores: ErrorCampoPublicacion[],
+): string | null {
+  const url = convertirTextoNullable(valor);
+
+  if (url && !esUrlPermitida(url)) {
+    agregarError(
+      errores,
+      campo,
+      "La dirección de la imagen no es válida.",
+    );
+  }
+
+  validarLongitud(
+    url,
+    2048,
+    campo,
+    errores,
+  );
+
+  return url;
+}
+
+// ======================================================
+// DATOS ORIGINALES
+// ======================================================
+
+function normalizarDatosOriginales(
+  valor: unknown,
+): DatosOriginalesPartidoPublicacion | null {
+  if (!esObjeto(valor)) {
+    return null;
+  }
+
+  return {
+    fecha: normalizarFecha(valor.fecha),
+
+    hora: normalizarHora(valor.hora),
+
+    nombreEquipo:
+      convertirTexto(valor.nombreEquipo),
+
+    nombreRival:
+      convertirTexto(valor.nombreRival),
+
+    categoria:
+      convertirTextoNullable(valor.categoria),
+
+    competicion:
+      convertirTextoNullable(valor.competicion),
+
+    nivel:
+      convertirTextoNullable(valor.nivel),
+
+    grupo:
+      convertirTextoNullable(valor.grupo),
+
+    jornada:
+      convertirTextoNullable(valor.jornada),
+
+    campo:
+      convertirTexto(valor.campo),
+
+    pabellon:
+      convertirTextoNullable(valor.pabellon),
+
+    municipio:
+      convertirTextoNullable(valor.municipio),
+
+    direccion:
+      convertirTextoNullable(valor.direccion),
+
+    localidad:
+      convertirTextoNullable(valor.localidad),
+
+    codigoPostal:
+      convertirTextoNullable(valor.codigoPostal),
+
+    equipacion:
+      convertirTextoNullable(valor.equipacion),
+
+    local:
+      convertirBooleanoNullable(valor.local),
+  };
+}
+
+// ======================================================
+// CAMPOS MODIFICADOS
+// ======================================================
+
+function normalizarCamposModificados(
+  valor: unknown,
+): CampoModificadoPartido[] {
+  if (!Array.isArray(valor)) {
+    return [];
+  }
+
+  const campos = new Set<CampoModificadoPartido>();
+
+  for (const elemento of valor) {
+    const campo = convertirTexto(
+      elemento,
+    ) as CampoModificadoPartido;
+
+    if (CAMPOS_MODIFICABLES.has(campo)) {
+      campos.add(campo);
+    }
+  }
+
+  return [...campos];
+}
+
+// ======================================================
+// VALIDAR PARTIDO
+// ======================================================
 
 function validarPartido(
   valor: unknown,
@@ -208,26 +404,54 @@ function validarPartido(
     return null;
   }
 
+  const estado = convertirTexto(
+    valor.estado,
+  ) as EstadoPartidoPublicacion;
+
+  // Las publicaciones antiguas pueden contener
+  // descansos. No se guardarán en el nuevo sistema.
+
+  if (estado === "descansa") {
+    return null;
+  }
+
+  const origen = convertirTexto(
+    valor.origen,
+  ) as OrigenPartidoPublicacion;
+
   const id = convertirTexto(valor.id);
 
-  const origen =
-    convertirTexto(
-      valor.origen,
-    ) as OrigenPartidoPublicacion;
+  const orden = convertirEntero(
+    valor.orden,
+    indice + 1,
+  );
 
-  const estado =
-    convertirTexto(
-      valor.estado,
-    ) as EstadoPartidoPublicacion;
+  const visible = convertirBooleano(
+    valor.visible,
+    true,
+  );
 
-  const fecha =
-    convertirTextoNullable(valor.fecha);
+  // Identificadores
 
-  const horaOriginal =
-    convertirTextoNullable(valor.hora);
+  const partidoFbibId =
+    convertirTextoNullable(valor.partidoFbibId);
 
-  const hora =
-    normalizarHora(valor.hora);
+  const idPartidoFbib =
+    convertirTextoNullable(valor.idPartidoFbib);
+
+  const idRegistro =
+    convertirTextoNullable(valor.idRegistro);
+
+  const equipoId =
+    convertirTextoNullable(valor.equipoId);
+
+  const equipoFbibId =
+    convertirTextoNullable(valor.equipoFbibId);
+
+  const rivalFbibId =
+    convertirTextoNullable(valor.rivalFbibId);
+
+  // Equipos
 
   const nombreEquipo =
     convertirTexto(valor.nombreEquipo);
@@ -235,28 +459,123 @@ function validarPartido(
   const nombreRival =
     convertirTexto(valor.nombreRival);
 
-  const logoRival =
-    convertirTextoNullable(valor.logoRival);
+  // Escudos
+
+  const imagenEquipo = validarUrlOpcional(
+    valor.imagenEquipo,
+    `${ruta}.imagenEquipo`,
+    errores,
+  );
+
+  const logoRival = validarUrlOpcional(
+    valor.logoRival,
+    `${ruta}.logoRival`,
+    errores,
+  );
+
+  const escudoEquipoLocal = validarUrlOpcional(
+    valor.escudoEquipoLocal,
+    `${ruta}.escudoEquipoLocal`,
+    errores,
+  );
+
+  const escudoEquipoVisitante = validarUrlOpcional(
+    valor.escudoEquipoVisitante,
+    `${ruta}.escudoEquipoVisitante`,
+    errores,
+  );
+
+  // Competición
+
+  const categoria =
+    convertirTextoNullable(valor.categoria);
+
+  const competicion =
+    convertirTextoNullable(valor.competicion);
+
+  const nivel =
+    convertirTextoNullable(valor.nivel);
+
+  const grupo =
+    convertirTextoNullable(valor.grupo);
+
+  const jornada =
+    convertirTextoNullable(valor.jornada);
+
+  // Fecha y hora
+
+  const fechaOriginal =
+    convertirTextoNullable(valor.fecha);
+
+  const fecha =
+    normalizarFecha(valor.fecha);
+
+  const horaOriginal =
+    convertirTextoNullable(valor.hora);
+
+  const hora =
+    normalizarHora(valor.hora);
+
+  // Equipación
+
+  const equipacion =
+    convertirTextoNullable(valor.equipacion);
+
+  // Instalación
 
   const campo =
     convertirTexto(valor.campo);
 
-  const orden = convertirEntero(
-    valor.orden,
-    indice + 1,
-  );
+  const pabellon =
+    convertirTextoNullable(valor.pabellon);
+
+  const municipio =
+    convertirTextoNullable(valor.municipio);
+
+  const direccion =
+    convertirTextoNullable(valor.direccion);
+
+  const localidad =
+    convertirTextoNullable(valor.localidad);
+
+  const codigoPostal =
+    convertirTextoNullable(valor.codigoPostal);
+
+  const local =
+    convertirBooleanoNullable(valor.local);
+
+  // Modificaciones
+
+  const datosOriginales =
+    normalizarDatosOriginales(
+      valor.datosOriginales,
+    );
+
+  const camposModificados =
+    normalizarCamposModificados(
+      valor.camposModificados,
+    );
+
+  const mostrarMarcaEstado =
+    convertirBooleano(
+      valor.mostrarMarcaEstado,
+      estado !== "partido",
+    );
+
+  const ultimaModificacion =
+    normalizarFechaHora(
+      valor.ultimaModificacion,
+    );
+
+  // ====================================================
+  // COMPROBACIONES
+  // ====================================================
 
   if (!id) {
     agregarError(
       errores,
       `${ruta}.id`,
       "El partido necesita un identificador.",
-    );
-  } else if (id.length > 200) {
-    agregarError(
-      errores,
-      `${ruta}.id`,
-      "El identificador del partido es demasiado largo.",
     );
   }
 
@@ -293,46 +612,27 @@ function validarPartido(
       `${ruta}.nombreEquipo`,
       "Debes indicar el nombre del equipo.",
     );
-  } else if (nombreEquipo.length > 200) {
-    agregarError(
-      errores,
-      `${ruta}.nombreEquipo`,
-      "El nombre del equipo no puede superar los 200 caracteres.",
-    );
   }
 
-  if (
-    estado === "partido" &&
-    !nombreRival
-  ) {
+  if (!nombreRival) {
     agregarError(
       errores,
       `${ruta}.nombreRival`,
-      "Debes indicar el nombre del rival.",
-    );
-  } else if (nombreRival.length > 200) {
-    agregarError(
-      errores,
-      `${ruta}.nombreRival`,
-      "El nombre del rival no puede superar los 200 caracteres.",
+      "Debes indicar el equipo rival.",
     );
   }
 
-  if (
-    estado === "partido" &&
-    !fecha
-  ) {
+  const requiereFecha =
+    estado === "partido" ||
+    estado === "modificado";
+
+  if (requiereFecha && !fecha) {
     agregarError(
       errores,
       `${ruta}.fecha`,
-      "Debes indicar la fecha del partido.",
+      "Debes indicar una fecha válida para el partido.",
     );
-  }
-
-  if (
-    fecha &&
-    !esFechaIsoValida(fecha)
-  ) {
+  } else if (fechaOriginal && !fecha) {
     agregarError(
       errores,
       `${ruta}.fecha`,
@@ -340,10 +640,7 @@ function validarPartido(
     );
   }
 
-  if (
-    horaOriginal &&
-    !hora
-  ) {
+  if (horaOriginal && !hora) {
     agregarError(
       errores,
       `${ruta}.hora`,
@@ -351,120 +648,168 @@ function validarPartido(
     );
   }
 
-  if (campo.length > 200) {
-    agregarError(
-      errores,
-      `${ruta}.campo`,
-      "El campo no puede superar los 200 caracteres.",
-    );
-  }
+  // Longitud de identificadores.
 
-  if (
-    logoRival &&
-    !esUrlPermitida(logoRival)
+  const identificadores = {
+    id,
+    partidoFbibId,
+    idPartidoFbib,
+    idRegistro,
+    equipoId,
+    equipoFbibId,
+    rivalFbibId,
+  };
+
+  for (
+    const [clave, contenido]
+    of Object.entries(identificadores)
   ) {
-    agregarError(
+    validarLongitud(
+      contenido,
+      200,
+      `${ruta}.${clave}`,
       errores,
-      `${ruta}.logoRival`,
-      "La dirección del escudo del rival no es válida.",
     );
   }
 
-  const partidoFbibId =
-    convertirTextoNullable(
-      valor.partidoFbibId,
-    );
+  // Longitud de textos.
 
-  const equipoId =
-    convertirTextoNullable(
-      valor.equipoId,
-    );
+  const textos = {
+    nombreEquipo,
+    nombreRival,
+    categoria,
+    competicion,
+    nivel,
+    grupo,
+    jornada,
+    campo,
+    pabellon,
+    municipio,
+    localidad,
+  };
 
-  const equipoFbibId =
-    convertirTextoNullable(
-      valor.equipoFbibId,
-    );
-
-  const rivalFbibId =
-    convertirTextoNullable(
-      valor.rivalFbibId,
-    );
-
-  if (
-    partidoFbibId &&
-    partidoFbibId.length > 200
+  for (
+    const [clave, contenido]
+    of Object.entries(textos)
   ) {
-    agregarError(
+    validarLongitud(
+      contenido,
+      200,
+      `${ruta}.${clave}`,
       errores,
-      `${ruta}.partidoFbibId`,
-      "El identificador FBIB del partido es demasiado largo.",
     );
   }
 
-  if (
-    equipoId &&
-    equipoId.length > 200
-  ) {
-    agregarError(
-      errores,
-      `${ruta}.equipoId`,
-      "El identificador del equipo es demasiado largo.",
-    );
+  validarLongitud(
+    direccion,
+    300,
+    `${ruta}.direccion`,
+    errores,
+  );
+
+  validarLongitud(
+    codigoPostal,
+    20,
+    `${ruta}.codigoPostal`,
+    errores,
+  );
+
+  validarLongitud(
+    equipacion,
+    50,
+    `${ruta}.equipacion`,
+    errores,
+  );
+
+  if (datosOriginales) {
+    for (
+      const [clave, contenido]
+      of Object.entries(datosOriginales)
+    ) {
+      if (typeof contenido === "string") {
+        validarLongitud(
+          contenido,
+          300,
+          `${ruta}.datosOriginales.${clave}`,
+          errores,
+        );
+      }
+    }
   }
 
-  if (
-    equipoFbibId &&
-    equipoFbibId.length > 200
-  ) {
-    agregarError(
-      errores,
-      `${ruta}.equipoFbibId`,
-      "El identificador FBIB del equipo es demasiado largo.",
-    );
-  }
-
-  if (
-    rivalFbibId &&
-    rivalFbibId.length > 200
-  ) {
-    agregarError(
-      errores,
-      `${ruta}.rivalFbibId`,
-      "El identificador FBIB del rival es demasiado largo.",
-    );
-  }
+  // Devolver todos los campos que deben conservarse
+  // dentro del JSON de la publicación.
 
   return {
     id,
-    partidoFbibId,
-    origen,
     orden,
-    visible: convertirBooleano(
-      valor.visible,
-      true,
-    ),
+    visible,
+
+    origen,
+    estado,
+
+    partidoFbibId:
+      origen === "cba"
+        ? null
+        : partidoFbibId,
+
+    idPartidoFbib:
+      origen === "cba"
+        ? null
+        : idPartidoFbib ?? partidoFbibId,
+
+    idRegistro,
+
     equipoId,
     equipoFbibId,
+    rivalFbibId,
+
+    nombreEquipo,
+    nombreRival,
+
+    imagenEquipo,
+    logoRival,
+
+    escudoEquipoLocal,
+    escudoEquipoVisitante,
+
+    categoria,
+    competicion,
+    nivel,
+    grupo,
+    jornada,
+
     fecha,
     hora,
-    nombreEquipo,
-    rivalFbibId,
-    nombreRival,
-    logoRival,
+
+    equipacion,
+
     campo,
-    local:
-      convertirBooleanoNullable(
-        valor.local,
-      ),
-    estado,
+    pabellon,
+    municipio,
+
+    direccion,
+    localidad,
+    codigoPostal,
+
+    local,
+
+    datosOriginales,
+    camposModificados,
+
+    mostrarMarcaEstado,
+    ultimaModificacion,
   };
 }
+
+// ======================================================
+// VALIDAR PUBLICACIÓN COMPLETA
+// ======================================================
 
 export function validarPublicacionPartidos(
   valor: unknown,
 ): ResultadoValidacion {
-  const errores: ErrorCampoPublicacion[] =
-    [];
+  const errores: ErrorCampoPublicacion[] = [];
 
   if (!esObjeto(valor)) {
     return {
@@ -486,10 +831,9 @@ export function validarPublicacionPartidos(
   const titulo =
     convertirTexto(valor.titulo);
 
-  const idioma =
-    convertirTexto(
-      valor.idioma,
-    ) as IdiomaPublicacionPartidos;
+  const idioma = convertirTexto(
+    valor.idioma,
+  ) as IdiomaPublicacionPartidos;
 
   const fechaInicio =
     convertirTexto(valor.fechaInicio);
@@ -497,36 +841,35 @@ export function validarPublicacionPartidos(
   const fechaFin =
     convertirTexto(valor.fechaFin);
 
-  const plantilla =
-    convertirTexto(
-      valor.plantilla,
-    ) as PlantillaPublicacionPartidos;
+  const plantilla = (
+    convertirTexto(valor.plantilla) ||
+    "partidos-semana"
+  ) as PlantillaPublicacionPartidos;
 
-  const fondo =
-    convertirTextoNullable(valor.fondo);
+  const estado = convertirTexto(
+    valor.estado,
+  ) as EstadoPublicacionPartidos;
 
-  const estado =
-    convertirTexto(
-      valor.estado,
-    ) as EstadoPublicacionPartidos;
-
-  const partidosPorImagen =
-    convertirEntero(
-      valor.partidosPorImagen,
-      9,
+  const temporadaId =
+    convertirTextoNullable(
+      valor.temporadaId,
     );
+
+  const fondo = validarUrlOpcional(
+    valor.fondo,
+    "fondo",
+    errores,
+  );
+
+  // ====================================================
+  // DATOS GENERALES
+  // ====================================================
 
   if (!nombre) {
     agregarError(
       errores,
       "nombre",
-      "Debes indicar un nombre para identificar la publicación.",
-    );
-  } else if (nombre.length > 150) {
-    agregarError(
-      errores,
-      "nombre",
-      "El nombre no puede superar los 150 caracteres.",
+      "Debes indicar un nombre para la publicación.",
     );
   }
 
@@ -534,15 +877,30 @@ export function validarPublicacionPartidos(
     agregarError(
       errores,
       "titulo",
-      "Debes indicar el título de la publicación.",
-    );
-  } else if (titulo.length > 150) {
-    agregarError(
-      errores,
-      "titulo",
-      "El título no puede superar los 150 caracteres.",
+      "Debes indicar un título para la publicación.",
     );
   }
+
+  validarLongitud(
+    nombre,
+    150,
+    "nombre",
+    errores,
+  );
+
+  validarLongitud(
+    titulo,
+    150,
+    "titulo",
+    errores,
+  );
+
+  validarLongitud(
+    temporadaId,
+    200,
+    "temporadaId",
+    errores,
+  );
 
   if (!IDIOMAS_PERMITIDOS.has(idioma)) {
     agregarError(
@@ -552,9 +910,7 @@ export function validarPublicacionPartidos(
     );
   }
 
-  if (
-    !esFechaIsoValida(fechaInicio)
-  ) {
+  if (!esFechaIsoValida(fechaInicio)) {
     agregarError(
       errores,
       "fechaInicio",
@@ -578,15 +934,11 @@ export function validarPublicacionPartidos(
     agregarError(
       errores,
       "fechaFin",
-      "La fecha final no puede ser anterior a la fecha inicial.",
+      "La fecha final no puede ser anterior a la inicial.",
     );
   }
 
-  if (
-    !PLANTILLAS_PERMITIDAS.has(
-      plantilla,
-    )
-  ) {
+  if (!PLANTILLAS_PERMITIDAS.has(plantilla)) {
     agregarError(
       errores,
       "plantilla",
@@ -594,9 +946,7 @@ export function validarPublicacionPartidos(
     );
   }
 
-  if (
-    !ESTADOS_PUBLICACION.has(estado)
-  ) {
+  if (!ESTADOS_PUBLICACION.has(estado)) {
     agregarError(
       errores,
       "estado",
@@ -604,33 +954,15 @@ export function validarPublicacionPartidos(
     );
   }
 
-  if (
-    partidosPorImagen < 1 ||
-    partidosPorImagen > 20
-  ) {
-    agregarError(
-      errores,
-      "partidosPorImagen",
-      "La cantidad de partidos por imagen debe estar entre 1 y 20.",
-    );
-  }
-
-  if (
-    fondo &&
-    !esUrlPermitida(fondo)
-  ) {
-    agregarError(
-      errores,
-      "fondo",
-      "La dirección del fondo no es válida.",
-    );
-  }
+  // ====================================================
+  // VALIDAR LISTADO DE PARTIDOS
+  // ====================================================
 
   if (!Array.isArray(valor.partidos)) {
     agregarError(
       errores,
       "partidos",
-      "La configuración de partidos debe ser un array.",
+      "El listado de partidos no es válido.",
     );
   }
 
@@ -650,39 +982,95 @@ export function validarPublicacionPartidos(
     );
   }
 
-  const partidos =
-    partidosEntrada.flatMap(
-      (partido, indice) => {
-        const partidoValidado =
-          validarPartido(
-            partido,
-            indice,
-            errores,
-          );
+  const partidos = partidosEntrada.flatMap(
+    (partido, indice) => {
+      const validado = validarPartido(
+        partido,
+        indice,
+        errores,
+      );
 
-        return partidoValidado
-          ? [partidoValidado]
-          : [];
-      },
-    );
+      return validado
+        ? [validado]
+        : [];
+    },
+  );
+
+  // Comprobar identificadores duplicados.
 
   const ids = new Set<string>();
 
-  partidos.forEach(
-    (partido, indice) => {
-      if (ids.has(partido.id)) {
+  const idsFbib = new Set<string>();
+
+  const idsRegistrosCba = new Set<string>();
+
+  partidos.forEach((partido, indice) => {
+    if (ids.has(partido.id)) {
+      agregarError(
+        errores,
+        `partidos.${indice}.id`,
+        "El partido está duplicado.",
+      );
+    }
+
+    ids.add(partido.id);
+
+    const idFbib =
+      partido.idPartidoFbib ??
+      partido.partidoFbibId;
+
+    if (idFbib) {
+      if (idsFbib.has(idFbib)) {
         agregarError(
           errores,
-          `partidos.${indice}.id`,
-          "Hay más de un partido con el mismo identificador.",
+          `partidos.${indice}.partidoFbibId`,
+          "Este partido de FBIB ya está incluido.",
         );
-
-        return;
       }
 
-      ids.add(partido.id);
-    },
+      idsFbib.add(idFbib);
+    }
+
+    if (
+      partido.origen === "cba" &&
+      partido.idRegistro
+    ) {
+      if (
+        idsRegistrosCba.has(
+          partido.idRegistro,
+        )
+      ) {
+        agregarError(
+          errores,
+          `partidos.${indice}.idRegistro`,
+          "Este partido del club ya está incluido.",
+        );
+      }
+
+      idsRegistrosCba.add(
+        partido.idRegistro,
+      );
+    }
+  });
+
+  // ====================================================
+  // VALIDACIÓN SEGÚN EL ESTADO
+  // ====================================================
+
+  const partidosVisibles = partidos.filter(
+    (partido) => partido.visible,
   );
+
+  if (
+    estado === "finalizada" &&
+    partidosVisibles.length === 0
+  ) {
+    agregarError(
+      errores,
+      "partidos",
+      "La publicación debe contener al menos un partido visible para poder finalizarse.",
+    );
+  }
 
   if (errores.length > 0) {
     return {
@@ -692,31 +1080,48 @@ export function validarPublicacionPartidos(
     };
   }
 
+  // ====================================================
+  // NORMALIZAR ORDEN FINAL
+  // ====================================================
+
+  const partidosOrdenados = [...partidos]
+    .sort(
+      (primero, segundo) =>
+        primero.orden - segundo.orden,
+    )
+    .map((partido, indice) => ({
+      ...partido,
+      orden: indice + 1,
+    }));
+
+  // ====================================================
+  // RESULTADO
+  // ====================================================
+
   return {
     valido: true,
+
     datos: {
+      temporadaId,
+
       nombre,
       titulo,
       idioma,
+
       fechaInicio,
       fechaFin,
+
       plantilla,
       fondo,
-      partidos: partidos
-        .sort(
-          (partidoA, partidoB) =>
-            partidoA.orden -
-            partidoB.orden,
-        )
-        .map(
-          (partido, indice) => ({
-            ...partido,
-            orden: indice + 1,
-          }),
-        ),
-      partidosPorImagen,
+
+      partidos: partidosOrdenados,
+
+      partidosPorImagen:
+        PARTIDOS_POR_IMAGEN_COMPATIBILIDAD,
+
       estado,
     },
+
     errores: [],
   };
 }

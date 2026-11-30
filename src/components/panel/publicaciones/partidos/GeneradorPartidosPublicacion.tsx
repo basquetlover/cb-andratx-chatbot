@@ -1,857 +1,1344 @@
+
 import {
-  useMemo,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 
-import ConfiguracionPublicacionPartidos from "./ConfiguracionPublicacionPartidos";
 import EditorPartidosPublicacion from "./editor/EditorPartidosPublicacion";
+
 import PrevisualizacionPublicacionPartidos from "./preview/PrevisualizacionPublicacionPartidos";
 
 import type {
-  DatosPublicacionPartidos,
+  CampoModificadoPartido,
+  DatosOriginalesPartidoPublicacion,
   EstadoPublicacionPartidos,
   IdiomaPublicacionPartidos,
+  PartidoPeriodoFbibPublicacion,
+  PartidoPublicacion,
   PublicacionPartidosPanel,
+  RespuestaPartidosPeriodoFbib,
   RespuestaPublicacionPartidos,
 } from "@tipos/PublicacionPartidosPanel";
 
+// ======================================================
+// TIPOS
+// ======================================================
+
 interface Propiedades {
-  publicacionInicial?:
-    | PublicacionPartidosPanel
-    | null;
+  publicacionInicial?: PublicacionPartidosPanel | null;
 }
 
-function obtenerFechaMadrid():
-  Date {
-  const partes =
-    new Intl.DateTimeFormat(
-      "es-ES",
-      {
-        timeZone:
-          "Europe/Madrid",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      },
-    ).formatToParts(
-      new Date(),
-    );
+interface ResumenActualizacion {
+  nuevos: number;
+  modificados: number;
+  noEncontrados: number;
+  sinCambios: number;
 
-  const obtenerParte = (
-    tipo:
-      Intl.DateTimeFormatPartTypes,
-  ): number =>
-    Number(
-      partes.find(
-        (parte) =>
-          parte.type === tipo,
-      )?.value ?? 0,
-    );
+  partidosNoEncontrados: string[];
 
-  return new Date(
-    Date.UTC(
-      obtenerParte("year"),
-      obtenerParte("month") - 1,
-      obtenerParte("day"),
-    ),
-  );
+  conflictos: string[];
 }
 
-function sumarDias(
-  fecha: Date,
-  dias: number,
-): Date {
-  const resultado =
-    new Date(fecha);
+type Operacion =
+  | "guardar"
+  | "actualizar"
+  | "archivar"
+  | null;
 
-  resultado.setUTCDate(
-    resultado.getUTCDate() +
-      dias,
-  );
+// ======================================================
+// CONFIGURACIÓN
+// ======================================================
 
-  return resultado;
-}
+const RUTA_API =
+  "/api/panel/publicaciones/partidos";
 
-function convertirFechaIso(
-  fecha: Date,
-): string {
-  const anio =
-    fecha.getUTCFullYear();
+const RUTA_PANEL =
+  "/panel/publicaciones/partidos";
 
-  const mes = String(
-    fecha.getUTCMonth() + 1,
-  ).padStart(2, "0");
+const CAMPOS_COMPARABLES: CampoModificadoPartido[] = [
+  "fecha",
+  "hora",
+  "campo",
+  "pabellon",
+  "municipio",
+  "direccion",
+  "localidad",
+  "codigoPostal",
+  "equipacion",
+  "nombreEquipo",
+  "nombreRival",
+  "categoria",
+  "competicion",
+  "nivel",
+  "grupo",
+  "jornada",
+  "local",
+];
 
-  const dia = String(
-    fecha.getUTCDate(),
-  ).padStart(2, "0");
+const NOMBRES_CAMPOS: Record<
+  CampoModificadoPartido,
+  string
+> = {
+  fecha: "Fecha",
+  hora: "Hora",
+  campo: "Instalación",
+  pabellon: "Pabellón",
+  municipio: "Municipio",
+  direccion: "Dirección",
+  localidad: "Localidad",
+  codigoPostal: "Código postal",
+  equipacion: "Equipación",
+  nombreEquipo: "Equipo",
+  nombreRival: "Rival",
+  categoria: "Categoría",
+  competicion: "Competición",
+  nivel: "Nivel",
+  grupo: "Grupo",
+  jornada: "Jornada",
+  local: "Local o visitante",
+};
 
-  return `${anio}-${mes}-${dia}`;
-}
+const NOMBRES_ESTADO: Record<
+  EstadoPublicacionPartidos,
+  string
+> = {
+  borrador: "Borrador",
+  finalizada: "Finalizada",
+  archivada: "Archivada",
+};
 
-function obtenerSemanaActual(): {
-  inicio: string;
-  fin: string;
-} {
-  const hoy =
-    obtenerFechaMadrid();
+// ======================================================
+// FECHAS
+// ======================================================
 
-  const diaSemana =
-    hoy.getUTCDay();
-
-  const diasDesdeLunes =
-    diaSemana === 0
-      ? 6
-      : diaSemana - 1;
-
-  const lunes =
-    sumarDias(
-      hoy,
-      -diasDesdeLunes,
-    );
-
-  const domingo =
-    sumarDias(lunes, 6);
-
-  return {
-    inicio:
-      convertirFechaIso(
-        lunes,
-      ),
-
-    fin:
-      convertirFechaIso(
-        domingo,
-      ),
-  };
-}
-
-function formatearFechaNombre(
+function formatearFecha(
   fecha: string,
 ): string {
-  return new Intl.DateTimeFormat(
-    "es-ES",
-    {
-      day: "numeric",
-      month: "short",
-      timeZone:
-        "Europe/Madrid",
-    },
-  ).format(
-    new Date(
-      `${fecha}T12:00:00`,
+  const partes = fecha.split("-");
+
+  if (partes.length !== 3) {
+    return fecha;
+  }
+
+  const [anio, mes, dia] = partes;
+
+  return `${dia}/${mes}/${anio}`;
+}
+
+// ======================================================
+// NORMALIZACIÓN DE PARTIDOS
+// ======================================================
+
+function normalizarOrden(
+  partidos: PartidoPublicacion[],
+): PartidoPublicacion[] {
+  return partidos
+    .filter(
+      (partido) =>
+        partido.estado !== "descansa",
+    )
+    .map((partido, indice) => ({
+      ...partido,
+      orden: indice + 1,
+    }));
+}
+
+function ordenarCronologicamente(
+  partidos: PartidoPublicacion[],
+): PartidoPublicacion[] {
+  return normalizarOrden(
+    [...partidos].sort(
+      (primero, segundo) => {
+        const fechaPrimero =
+          `${primero.fecha ?? "9999-12-31"}` +
+          `T${primero.hora ?? "23:59"}`;
+
+        const fechaSegundo =
+          `${segundo.fecha ?? "9999-12-31"}` +
+          `T${segundo.hora ?? "23:59"}`;
+
+        return (
+          fechaPrimero.localeCompare(fechaSegundo) ||
+          primero.orden - segundo.orden
+        );
+      },
     ),
   );
 }
 
-function crearDatosIniciales():
-  DatosPublicacionPartidos {
-  const semana =
-    obtenerSemanaActual();
-
+function prepararPublicacion(
+  publicacion: PublicacionPartidosPanel,
+): PublicacionPartidosPanel {
   return {
-    temporadaId: null,
-
-    nombre:
-      `Partidos del ${formatearFechaNombre(
-        semana.inicio,
-      )} al ${formatearFechaNombre(
-        semana.fin,
-      )}`,
-
-    titulo:
-      "PARTIDOS DE LA SEMANA",
-
-    idioma: "es",
-
-    fechaInicio:
-      semana.inicio,
-
-    fechaFin:
-      semana.fin,
-
-    plantilla:
-      "partidos-semana",
-
-    fondo: null,
-
-    partidos: [],
-
-    partidosPorImagen: 7,
-
-    estado: "borrador",
-  };
-}
-
-function extraerDatosPublicacion(
-  publicacion:
-    PublicacionPartidosPanel,
-): DatosPublicacionPartidos {
-  return {
-    temporadaId:
-      publicacion.temporadaId,
-
-    nombre:
-      publicacion.nombre,
-
-    titulo:
-      publicacion.titulo,
-
-    idioma:
-      publicacion.idioma,
-
-    fechaInicio:
-      publicacion.fechaInicio,
-
-    fechaFin:
-      publicacion.fechaFin,
-
-    plantilla:
-      publicacion.plantilla,
-
-    fondo:
-      publicacion.fondo,
+    ...publicacion,
 
     partidos:
-      publicacion.partidos.map(
-        (partido) => ({
-          ...partido,
-
-          partidoFbibId:
-            partido.partidoFbibId ??
-            null,
-
-          equipoId:
-            partido.equipoId ??
-            null,
-
-          equipoFbibId:
-            partido.equipoFbibId ??
-            null,
-
-          imagenEquipo:
-            partido.imagenEquipo ??
-            null,
-
-          municipio:
-            partido.municipio ??
-            (
-              partido.local === false
-                ? partido.campo ||
-                  null
-                : null
-            ),
-
-          pabellon:
-            partido.pabellon ??
-            (
-              partido.local === true
-                ? partido.campo ||
-                  null
-                : null
-            ),
-        }),
+      normalizarOrden(
+        [...publicacion.partidos].sort(
+          (primero, segundo) =>
+            primero.orden - segundo.orden,
+        ),
       ),
 
-    partidosPorImagen:
-      publicacion.partidosPorImagen,
-
-    estado:
-      publicacion.estado,
+    partidosPorImagen: 20,
   };
 }
 
-function normalizarParaComparar(
-  datos:
-    DatosPublicacionPartidos,
+// ======================================================
+// IDENTIFICADORES DE PARTIDOS
+// ======================================================
+
+function obtenerClavePartido(
+  partido: PartidoPublicacion,
 ): string {
-  return JSON.stringify({
+  if (partido.origen === "cba") {
+    return `cba-${
+      partido.idRegistro ??
+      partido.id.replace(/^cba-/, "")
+    }`;
+  }
+
+  const idFbib =
+    partido.idPartidoFbib ??
+    partido.partidoFbibId;
+
+  if (idFbib) {
+    return `fbib-${idFbib}`;
+  }
+
+  return `${partido.origen}-${partido.id}`;
+}
+
+// ======================================================
+// DATOS ORIGINALES
+// ======================================================
+
+function obtenerDatosOriginales(
+  partido:
+    | PartidoPublicacion
+    | PartidoPeriodoFbibPublicacion,
+): DatosOriginalesPartidoPublicacion {
+  return {
+    fecha:
+      partido.fecha ?? null,
+
+    hora:
+      partido.hora ?? null,
+
+    nombreEquipo:
+      partido.nombreEquipo,
+
+    nombreRival:
+      partido.nombreRival,
+
+    categoria:
+      partido.categoria ?? null,
+
+    competicion:
+      partido.competicion ?? null,
+
+    nivel:
+      partido.nivel ?? null,
+
+    grupo:
+      partido.grupo ?? null,
+
+    jornada:
+      partido.jornada ?? null,
+
+    campo:
+      partido.campo ?? "",
+
+    pabellon:
+      partido.pabellon ?? null,
+
+    municipio:
+      partido.municipio ?? null,
+
+    direccion:
+      partido.direccion ?? null,
+
+    localidad:
+      partido.localidad ?? null,
+
+    codigoPostal:
+      partido.codigoPostal ?? null,
+
+    equipacion:
+      partido.equipacion ?? null,
+
+    local:
+      partido.local ?? null,
+  };
+}
+
+// ======================================================
+// COMPARACIÓN DE VALORES
+// ======================================================
+
+function normalizarValor(
+  valor: unknown,
+): string | boolean | null {
+  if (typeof valor === "boolean") {
+    return valor;
+  }
+
+  if (typeof valor === "string") {
+    return (
+      valor
+        .trim()
+        .replace(/\s+/g, " ") ||
+      null
+    );
+  }
+
+  return null;
+}
+
+function valoresIguales(
+  primero: unknown,
+  segundo: unknown,
+): boolean {
+  return (
+    normalizarValor(primero) ===
+    normalizarValor(segundo)
+  );
+}
+
+// ======================================================
+// CONVERTIR PARTIDO IMPORTADO
+// ======================================================
+
+function convertirPartidoImportado(
+  partido: PartidoPeriodoFbibPublicacion,
+  orden: number,
+): PartidoPublicacion {
+  const origen =
+    partido.origen === "cba"
+      ? "cba"
+      : "fbib";
+
+  const idFbib =
+    origen === "fbib"
+      ? (
+          partido.idPartidoFbib ??
+          partido.partidoFbibId ??
+          null
+        )
+      : null;
+
+  const idRegistro =
+    partido.idRegistro ??
+    (
+      origen === "cba"
+        ? partido.id ?? null
+        : null
+    );
+
+  const identificador =
+    origen === "cba"
+      ? idRegistro ??
+        partido.id ??
+        crypto.randomUUID()
+      : idFbib ??
+        partido.id ??
+        crypto.randomUUID();
+
+  const estado =
+    partido.estadoPartido ??
+    "partido";
+
+  const datos =
+    obtenerDatosOriginales(partido);
+
+  return {
     ...datos,
 
-    nombre:
-      datos.nombre.trim(),
+    id: `${origen}-${identificador}`,
 
-    titulo:
-      datos.titulo.trim(),
+    orden,
 
-    partidos:
-      [...datos.partidos]
-        .sort(
-          (
-            partidoA,
-            partidoB,
-          ) =>
-            partidoA.orden -
-            partidoB.orden,
-        )
-        .map(
-          (partido) => ({
-            ...partido,
+    visible: true,
 
-            partidoFbibId:
-              partido.partidoFbibId ??
-              null,
+    origen,
+    estado,
 
-            equipoId:
-              partido.equipoId ??
-              null,
+    partidoFbibId: idFbib,
 
-            equipoFbibId:
-              partido.equipoFbibId ??
-              null,
+    idPartidoFbib: idFbib,
 
-            imagenEquipo:
-              partido.imagenEquipo ??
-              null,
+    idRegistro,
 
-            nombreEquipo:
-              partido.nombreEquipo.trim(),
+    equipoId:
+      partido.equipoId || null,
 
-            nombreRival:
-              partido.nombreRival.trim(),
+    equipoFbibId:
+      partido.equipoFbibId || null,
 
-            campo:
-              partido.campo.trim(),
+    rivalFbibId:
+      partido.rivalFbibId,
 
-            municipio:
-              partido.municipio?.trim() ||
-              null,
+    imagenEquipo:
+      partido.imagenEquipo ??
+      "/favicon.svg",
 
-            pabellon:
-              partido.pabellon?.trim() ||
-              null,
-          }),
-        ),
-  });
+    logoRival:
+      partido.logoRival,
+
+    escudoEquipoLocal:
+      partido.escudoEquipoLocal ?? null,
+
+    escudoEquipoVisitante:
+      partido.escudoEquipoVisitante ?? null,
+
+    datosOriginales: datos,
+
+    camposModificados: [],
+
+    mostrarMarcaEstado:
+      estado !== "partido",
+
+    ultimaModificacion: null,
+  };
 }
+
+// ======================================================
+// COMBINAR PARTIDO GUARDADO CON PARTIDO ACTUALIZADO
+// ======================================================
+
+function combinarPartido(
+  guardado: PartidoPublicacion,
+  importado: PartidoPublicacion,
+): {
+  partido: PartidoPublicacion;
+
+  modificado: boolean;
+
+  conflictos: string[];
+} {
+  const datosGuardados =
+    obtenerDatosOriginales(guardado);
+
+  const datosAnteriores =
+    guardado.datosOriginales ??
+    datosGuardados;
+
+  const datosImportados =
+    obtenerDatosOriginales(importado);
+
+  const datosFinales = {
+    ...datosGuardados,
+  };
+
+  const nuevaReferencia = {
+    ...datosImportados,
+  };
+
+  const cambios =
+    new Set<CampoModificadoPartido>(
+      guardado.camposModificados ?? [],
+    );
+
+  const conflictos: string[] = [];
+
+  let modificado = false;
+
+  for (const campo of CAMPOS_COMPARABLES) {
+    const valorAnterior =
+      datosAnteriores[campo];
+
+    const valorGuardado =
+      datosGuardados[campo];
+
+    const valorImportado =
+      datosImportados[campo];
+
+    const editadoManualmente =
+      !valoresIguales(
+        valorGuardado,
+        valorAnterior,
+      );
+
+    const cambioEnOrigen =
+      !valoresIguales(
+        valorAnterior,
+        valorImportado,
+      );
+
+    /*
+     * Si el origen no proporciona información,
+     * conservamos los datos que ya tenemos.
+     *
+     * Especialmente útil para equipación,
+     * nivel y dirección de la instalación.
+     */
+
+    if (
+      valorImportado === null ||
+      valorImportado === ""
+    ) {
+      Object.assign(
+        nuevaReferencia,
+        {
+          [campo]: valorAnterior,
+        },
+      );
+
+      continue;
+    }
+
+    /*
+     * Si existe una edición manual y también
+     * cambia el origen, mantenemos la edición
+     * y notificamos el conflicto.
+     */
+
+    if (editadoManualmente) {
+      if (
+        cambioEnOrigen &&
+        !valoresIguales(
+          valorGuardado,
+          valorImportado,
+        )
+      ) {
+        conflictos.push(
+          `${guardado.nombreEquipo}: ${NOMBRES_CAMPOS[campo]}`,
+        );
+
+        cambios.add(campo);
+
+        modificado = true;
+      }
+
+      continue;
+    }
+
+    /*
+     * Si no existe edición manual, utilizamos
+     * el valor actualizado de FBIB o CBA.
+     */
+
+    if (
+      !valoresIguales(
+        valorGuardado,
+        valorImportado,
+      )
+    ) {
+      Object.assign(
+        datosFinales,
+        {
+          [campo]: valorImportado,
+        },
+      );
+
+      /*
+       * Completar información que antes no
+       * existía no se considera una modificación.
+       */
+
+      if (
+        valorGuardado !== null &&
+        valorGuardado !== ""
+      ) {
+        cambios.add(campo);
+
+        modificado = true;
+      }
+    }
+  }
+
+  let estado = guardado.estado;
+
+  let cambioEstado = false;
+
+  /*
+   * Una cancelación manual nunca se elimina
+   * automáticamente durante una actualización.
+   */
+
+  if (estado !== "cancelado") {
+    if (importado.estado === "aplazado") {
+      cambioEstado =
+        estado !== "aplazado";
+
+      estado = "aplazado";
+} else if (
+  importado.estado === "cancelado"
+) {
+  cambioEstado = true;
+
+  estado = "cancelado";
+
+    } else if (
+      estado === "aplazado" &&
+      importado.estado === "partido"
+    ) {
+      estado = "modificado";
+
+      cambioEstado = true;
+    } else if (
+      modificado &&
+      estado === "partido"
+    ) {
+      estado = "modificado";
+    }
+  }
+
+  const huboCambios =
+    modificado || cambioEstado;
+
+  // Mantener los escudos personalizados.
+
+  const imagenEquipo =
+    guardado.imagenEquipo ??
+    importado.imagenEquipo ??
+    "/favicon.svg";
+
+  const logoRival =
+    guardado.logoRival ??
+    importado.logoRival ??
+    null;
+
+  // Recalcular posición visual de los escudos.
+
+  const local =
+    datosFinales.local;
+
+  const escudoEquipoLocal =
+    local === true
+      ? imagenEquipo
+      : local === false
+        ? logoRival
+        : null;
+
+  const escudoEquipoVisitante =
+    local === true
+      ? logoRival
+      : local === false
+        ? imagenEquipo
+        : null;
+
+  return {
+    partido: {
+      ...guardado,
+
+      ...datosFinales,
+
+      estado,
+
+      partidoFbibId:
+        importado.partidoFbibId ??
+        guardado.partidoFbibId,
+
+      idPartidoFbib:
+        importado.idPartidoFbib ??
+        guardado.idPartidoFbib ??
+        null,
+
+      idRegistro:
+        importado.idRegistro ??
+        guardado.idRegistro ??
+        null,
+
+      equipoId:
+        guardado.equipoId ??
+        importado.equipoId ??
+        null,
+
+      equipoFbibId:
+        guardado.equipoFbibId ??
+        importado.equipoFbibId ??
+        null,
+
+      rivalFbibId:
+        guardado.rivalFbibId ??
+        importado.rivalFbibId,
+
+      imagenEquipo,
+
+      logoRival,
+
+      escudoEquipoLocal,
+
+      escudoEquipoVisitante,
+
+      datosOriginales:
+        nuevaReferencia,
+
+      camposModificados:
+        [...cambios],
+
+      mostrarMarcaEstado:
+        huboCambios
+          ? true
+          : guardado.mostrarMarcaEstado ??
+            estado !== "partido",
+
+      ultimaModificacion:
+        huboCambios
+          ? new Date().toISOString()
+          : guardado.ultimaModificacion ??
+            null,
+    },
+
+    modificado: huboCambios,
+
+    conflictos,
+  };
+}
+
+// ======================================================
+// COMBINAR LISTADO COMPLETO
+// ======================================================
+
+function combinarPartidos(
+  partidosGuardados: PartidoPublicacion[],
+  partidosImportados: PartidoPeriodoFbibPublicacion[],
+): {
+  partidos: PartidoPublicacion[];
+
+  resumen: ResumenActualizacion;
+} {
+  const importados =
+    new Map<string, PartidoPublicacion>();
+
+  partidosImportados.forEach(
+    (partido, indice) => {
+      const convertido =
+        convertirPartidoImportado(
+          partido,
+          indice + 1,
+        );
+
+      importados.set(
+        obtenerClavePartido(convertido),
+        convertido,
+      );
+    },
+  );
+
+  const resumen: ResumenActualizacion = {
+    nuevos: 0,
+
+    modificados: 0,
+
+    noEncontrados: 0,
+
+    sinCambios: 0,
+
+    partidosNoEncontrados: [],
+
+    conflictos: [],
+  };
+
+  const resultado: PartidoPublicacion[] = [];
+
+  for (const guardado of partidosGuardados) {
+    if (guardado.estado === "descansa") {
+      continue;
+    }
+
+    // Los partidos manuales se conservan.
+
+    if (guardado.origen === "manual") {
+      resultado.push(guardado);
+
+      continue;
+    }
+
+    const clave =
+      obtenerClavePartido(guardado);
+
+    const importado =
+      importados.get(clave);
+
+    /*
+     * No eliminar automáticamente partidos
+     * que hayan desaparecido del origen.
+     */
+
+    if (!importado) {
+      resultado.push(guardado);
+
+      resumen.noEncontrados++;
+
+      resumen.partidosNoEncontrados.push(
+        guardado.id,
+      );
+
+      continue;
+    }
+
+    const combinado =
+      combinarPartido(
+        guardado,
+        importado,
+      );
+
+    resultado.push(
+      combinado.partido,
+    );
+
+    resumen.conflictos.push(
+      ...combinado.conflictos,
+    );
+
+    if (combinado.modificado) {
+      resumen.modificados++;
+    } else {
+      resumen.sinCambios++;
+    }
+
+    importados.delete(clave);
+  }
+
+  // Añadir nuevos partidos encontrados.
+
+  for (const importado of importados.values()) {
+    resultado.push(importado);
+
+    resumen.nuevos++;
+  }
+
+  return {
+    partidos:
+      normalizarOrden(resultado),
+
+    resumen,
+  };
+}
+
+// ======================================================
+// INDICADOR DE CARGA
+// ======================================================
+
+function IndicadorCarga() {
+  return (
+    <span
+      className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current/30 border-t-current"
+      aria-hidden="true"
+    />
+  );
+}
+
+// ======================================================
+// EDITOR PRINCIPAL
+// ======================================================
 
 export default function GeneradorPartidosPublicacion({
   publicacionInicial = null,
 }: Propiedades) {
+  if (!publicacionInicial) {
+    return (
+      <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-8 text-center">
+        <h2 className="text-xl font-bold text-on-surface">
+          No se ha seleccionado ninguna publicación
+        </h2>
+
+        <p className="mt-2 text-sm text-on-surface-variant">
+          Selecciona o crea un proyecto desde
+          el historial de publicaciones.
+        </p>
+
+        <a
+          href={RUTA_PANEL}
+          className="mt-5 inline-flex rounded-xl bg-primary px-5 py-3 text-sm font-bold text-on-primary"
+        >
+          Volver al historial
+        </a>
+      </section>
+    );
+  }
+
+  return (
+    <EditorProyecto
+      key={publicacionInicial.id}
+      publicacionInicial={publicacionInicial}
+    />
+  );
+}
+
+// ======================================================
+// GESTIÓN DEL PROYECTO
+// ======================================================
+
+function EditorProyecto({
+  publicacionInicial,
+}: {
+  publicacionInicial: PublicacionPartidosPanel;
+}) {
   const [
-    publicacionId,
-    setPublicacionId,
-  ] = useState<
-    string | null
-  >(
-    publicacionInicial?.id ??
-      null,
+    proyecto,
+    setProyecto,
+  ] = useState(
+    () => prepararPublicacion(
+      publicacionInicial,
+    ),
   );
 
   const [
-    formulario,
-    setFormulario,
-  ] = useState<
-    DatosPublicacionPartidos
-  >(() =>
-    publicacionInicial
-      ? extraerDatosPublicacion(
-          publicacionInicial,
-        )
-      : crearDatosIniciales(),
+    proyectoGuardado,
+    setProyectoGuardado,
+  ] = useState(
+    () => prepararPublicacion(
+      publicacionInicial,
+    ),
   );
 
   const [
-    ultimaVersionGuardada,
-    setUltimaVersionGuardada,
-  ] = useState<
-    DatosPublicacionPartidos | null
-  >(() =>
-    publicacionInicial
-      ? extraerDatosPublicacion(
-          publicacionInicial,
-        )
-      : null,
+    operacion,
+    setOperacion,
+  ] = useState<Operacion>(null);
+
+  const operacionRef =
+    useRef<Operacion>(null);
+
+  const [
+    error,
+    setError,
+  ] = useState<string | null>(null);
+
+  const [
+    mensaje,
+    setMensaje,
+  ] = useState<string | null>(null);
+
+  const [
+    resumenActualizacion,
+    setResumenActualizacion,
+  ] = useState<ResumenActualizacion | null>(
+    null,
   );
 
   const [
-    guardando,
-    setGuardando,
+    mostrarConfiguracion,
+    setMostrarConfiguracion,
   ] = useState(false);
 
-  const [
-    archivando,
-    setArchivando,
-  ] = useState(false);
+  // ====================================================
+  // DATOS DERIVADOS
+  // ====================================================
 
-  const [
-    errorGeneral,
-    setErrorGeneral,
-  ] = useState<
-    string | null
-  >(null);
+  const ocupado =
+    operacion !== null;
 
-  const [
-    erroresCampos,
-    setErroresCampos,
-  ] = useState<
-    Record<string, string>
-  >({});
+  const archivada =
+    proyecto.estado === "archivada";
 
-  const [
-    guardadoCorrectamente,
-    setGuardadoCorrectamente,
-  ] = useState(false);
+  const deshabilitado =
+    ocupado || archivada;
 
   const datosModificados =
-    useMemo(() => {
-      if (
-        !ultimaVersionGuardada
-      ) {
-        return true;
-      }
+    JSON.stringify(proyecto) !==
+    JSON.stringify(proyectoGuardado);
 
-      return (
-        normalizarParaComparar(
-          formulario,
-        ) !==
-        normalizarParaComparar(
-          ultimaVersionGuardada,
-        )
+  const partidosVisibles =
+    proyecto.partidos.filter(
+      (partido) =>
+        partido.visible &&
+        partido.estado !== "descansa",
+    );
+
+  const totalCancelados =
+    partidosVisibles.filter(
+      (partido) =>
+        partido.estado === "cancelado",
+    ).length;
+
+  const totalModificados =
+    partidosVisibles.filter(
+      (partido) =>
+        partido.estado === "modificado",
+    ).length;
+
+  const totalAplazados =
+    partidosVisibles.filter(
+      (partido) =>
+        partido.estado === "aplazado",
+    ).length;
+
+  // ====================================================
+  // AVISO DE CAMBIOS SIN GUARDAR
+  // ====================================================
+
+  useEffect(() => {
+    if (!datosModificados) {
+      return;
+    }
+
+    function comprobarSalida(
+      evento: BeforeUnloadEvent,
+    ) {
+      evento.preventDefault();
+
+      evento.returnValue = "";
+    }
+
+    window.addEventListener(
+      "beforeunload",
+      comprobarSalida,
+    );
+
+    return () => {
+      window.removeEventListener(
+        "beforeunload",
+        comprobarSalida,
       );
-    }, [
-      formulario,
-      ultimaVersionGuardada,
-    ]);
+    };
+  }, [datosModificados]);
 
-  const actualizarFormulario = <
-    Campo extends keyof DatosPublicacionPartidos,
-  >(
-    campo: Campo,
-    valor:
-      DatosPublicacionPartidos[Campo],
-  ) => {
-    setFormulario(
-      (formularioActual) => ({
-        ...formularioActual,
-        [campo]: valor,
-      }),
-    );
+  // ====================================================
+  // CONTROL DE OPERACIONES
+  // ====================================================
 
-    setErrorGeneral(null);
-    setGuardadoCorrectamente(
-      false,
-    );
-
-    setErroresCampos(
-      (erroresActuales) => {
-        if (
-          !erroresActuales[campo]
-        ) {
-          return erroresActuales;
-        }
-
-        const siguientesErrores = {
-          ...erroresActuales,
-        };
-
-        delete siguientesErrores[
-          campo
-        ];
-
-        return siguientesErrores;
-      },
-    );
-  };
-
-  const cambiarIdioma = (
-    nuevoIdioma:
-      IdiomaPublicacionPartidos,
-  ) => {
-    setFormulario(
-      (formularioActual) => {
-        const tituloActual =
-          formularioActual.titulo
-            .trim()
-            .toUpperCase();
-
-        const esTituloPredeterminado =
-          tituloActual ===
-            "PARTIDOS DE LA SEMANA" ||
-          tituloActual ===
-            "PARTITS DE LA SETMANA";
-
-        return {
-          ...formularioActual,
-
-          idioma:
-            nuevoIdioma,
-
-          titulo:
-            esTituloPredeterminado
-              ? nuevoIdioma ===
-                  "ca"
-                ? "PARTITS DE LA SETMANA"
-                : "PARTIDOS DE LA SEMANA"
-              : formularioActual.titulo,
-        };
-      },
-    );
-
-    setErrorGeneral(null);
-    setGuardadoCorrectamente(
-      false,
-    );
-  };
-
-  const validarFormulario = (
-    estadoDestino:
-      EstadoPublicacionPartidos,
-  ): boolean => {
-    const nuevosErrores:
-      Record<string, string> = {};
-
-    if (
-      !formulario.nombre.trim()
-    ) {
-      nuevosErrores.nombre =
-        "Debes indicar un nombre interno.";
-    }
-
-    if (
-      !formulario.titulo.trim()
-    ) {
-      nuevosErrores.titulo =
-        "Debes indicar el título de la imagen.";
-    }
-
-    if (
-      !formulario.fechaInicio
-    ) {
-      nuevosErrores.fechaInicio =
-        "Debes indicar la fecha inicial.";
-    }
-
-    if (
-      !formulario.fechaFin
-    ) {
-      nuevosErrores.fechaFin =
-        "Debes indicar la fecha final.";
-    }
-
-    if (
-      formulario.fechaInicio &&
-      formulario.fechaFin &&
-      formulario.fechaFin <
-        formulario.fechaInicio
-    ) {
-      nuevosErrores.fechaFin =
-        "La fecha final no puede ser anterior a la inicial.";
-    }
-
-    if (
-      estadoDestino ===
-        "finalizada" &&
-      formulario.partidos.filter(
-        (partido) =>
-          partido.visible,
-      ).length === 0
-    ) {
-      nuevosErrores.partidos =
-        "Debes añadir al menos un partido visible antes de finalizar.";
-    }
-
-    formulario.partidos.forEach(
-      (partido, indice) => {
-        if (!partido.equipoId) {
-        nuevosErrores[
-            `partidos.${indice}.equipoId`
-        ] =
-            "Debes seleccionar un equipo del club en todas las filas.";
-        }
-
-        if (
-        !partido.nombreEquipo.trim()
-        ) {
-        nuevosErrores[
-            `partidos.${indice}.nombreEquipo`
-        ] =
-            "El equipo seleccionado no tiene un nombre válido.";
-        }
-
-        if (
-          partido.estado ===
-            "partido" &&
-          !partido.fecha
-        ) {
-          nuevosErrores[
-            `partidos.${indice}.fecha`
-          ] =
-            "Los partidos normales necesitan una fecha.";
-        }
-
-        if (
-          partido.estado ===
-            "partido" &&
-          !partido.nombreRival.trim()
-        ) {
-          nuevosErrores[
-            `partidos.${indice}.nombreRival`
-          ] =
-            "Los partidos normales necesitan un rival.";
-        }
-      },
-    );
-
-    setErroresCampos(
-      nuevosErrores,
-    );
-
-    if (
-      Object.keys(
-        nuevosErrores,
-      ).length > 0
-    ) {
-      setErrorGeneral(
-        "Revisa los campos indicados antes de guardar.",
-      );
-
+  function iniciarOperacion(
+    nuevaOperacion: Exclude<
+      Operacion,
+      null
+    >,
+  ): boolean {
+    if (operacionRef.current !== null) {
       return false;
     }
 
-    return true;
-  };
+    operacionRef.current =
+      nuevaOperacion;
 
-  const guardar = async (
-    estadoDestino:
-      EstadoPublicacionPartidos,
-  ) => {
+    setOperacion(nuevaOperacion);
+
+    setError(null);
+
+    setMensaje(null);
+
+    return true;
+  }
+
+  function finalizarOperacion() {
+    operacionRef.current = null;
+
+    setOperacion(null);
+  }
+
+  // ====================================================
+  // MODIFICAR CONFIGURACIÓN
+  // ====================================================
+
+  function actualizarProyecto<
+    Campo extends keyof PublicacionPartidosPanel,
+  >(
+    campo: Campo,
+
+    valor: PublicacionPartidosPanel[Campo],
+  ) {
+    if (deshabilitado) {
+      return;
+    }
+
+    setProyecto((anterior) => ({
+      ...anterior,
+
+      [campo]: valor,
+    }));
+
+    setMensaje(null);
+
+    setError(null);
+  }
+
+  function cambiarIdioma(
+    idioma: IdiomaPublicacionPartidos,
+  ) {
+    if (deshabilitado) {
+      return;
+    }
+
+    setProyecto((anterior) => {
+      const tituloPredeterminado =
+        anterior.titulo ===
+          "PARTIDOS DE LA SEMANA" ||
+        anterior.titulo ===
+          "PARTITS DE LA SETMANA";
+
+      return {
+        ...anterior,
+
+        idioma,
+
+        titulo:
+          tituloPredeterminado
+            ? idioma === "ca"
+              ? "PARTITS DE LA SETMANA"
+              : "PARTIDOS DE LA SEMANA"
+            : anterior.titulo,
+      };
+    });
+
+    setMensaje(null);
+  }
+
+  // ====================================================
+  // MODIFICAR LISTADO
+  // ====================================================
+
+  function actualizarPartidos(
+    partidos: PartidoPublicacion[],
+  ) {
+    actualizarProyecto(
+      "partidos",
+      normalizarOrden(partidos),
+    );
+  }
+
+  function ordenarPartidos() {
+    actualizarPartidos(
+      ordenarCronologicamente(
+        proyecto.partidos,
+      ),
+    );
+  }
+
+  // ====================================================
+  // ACTUALIZAR DESDE FBIB Y CBA
+  // ====================================================
+
+  async function actualizarDesdeOrigen() {
     if (
-      guardando ||
-      archivando ||
-      !validarFormulario(
-        estadoDestino,
-      )
+      archivada ||
+      !iniciarOperacion("actualizar")
     ) {
       return;
     }
 
-    const datosGuardar:
-      DatosPublicacionPartidos = {
-        ...formulario,
-
-        nombre:
-          formulario.nombre.trim(),
-
-        titulo:
-          formulario.titulo.trim(),
-
-        estado:
-          estadoDestino,
-
-        partidos:
-  formulario.partidos.map(
-    (partido, indice) => ({
-      ...partido,
-
-      orden: indice + 1,
-
-      partidoFbibId:
-        partido.partidoFbibId ??
-        null,
-
-      equipoId:
-        partido.equipoId ??
-        null,
-
-      equipoFbibId:
-        partido.equipoFbibId ??
-        null,
-
-      imagenEquipo:
-        partido.imagenEquipo ??
-        null,
-
-      nombreEquipo:
-        partido.nombreEquipo.trim(),
-
-      nombreRival:
-        partido.nombreRival.trim(),
-
-      campo:
-        partido.campo.trim(),
-
-      municipio:
-        partido.municipio?.trim() ||
-        null,
-
-      pabellon:
-        partido.pabellon?.trim() ||
-        null,
-    }),
-  ),
-      };
-
     try {
-      setGuardando(true);
-      setErrorGeneral(null);
-      setGuardadoCorrectamente(
-        false,
+      setResumenActualizacion(null);
+
+      const parametros =
+        new URLSearchParams({
+          fechaInicio:
+            proyecto.fechaInicio,
+
+          fechaFin:
+            proyecto.fechaFin,
+        });
+
+      const respuesta = await fetch(
+        `${RUTA_API}/cargar-fbib?${parametros.toString()}`,
+        {
+          method: "GET",
+
+          credentials: "same-origin",
+
+          cache: "no-store",
+
+          headers: {
+            Accept: "application/json",
+          },
+        },
       );
 
-      const esNueva =
-        !publicacionId;
-
-      const respuesta =
-        await fetch(
-          esNueva
-            ? "/api/panel/publicaciones/partidos"
-            : `/api/panel/publicaciones/partidos/${encodeURIComponent(
-                publicacionId,
-              )}`,
-          {
-            method:
-              esNueva
-                ? "POST"
-                : "PATCH",
-
-            credentials:
-              "same-origin",
-
-            headers: {
-              Accept:
-                "application/json",
-
-              "Content-Type":
-                "application/json",
-            },
-
-            body:
-              JSON.stringify(
-                datosGuardar,
-              ),
-          },
-        );
-
       const contenido =
-        (await respuesta.json()) as
-          RespuestaPublicacionPartidos;
+        await respuesta.json() as RespuestaPartidosPeriodoFbib;
 
       if (
         !respuesta.ok ||
         !contenido.ok ||
         !contenido.data
-          ?.publicacion
       ) {
-        const erroresServidor:
-          Record<string, string> =
-            {};
-
-        contenido.errores?.forEach(
-          (error) => {
-            erroresServidor[
-              error.campo
-            ] = error.mensaje;
-          },
-        );
-
-        setErroresCampos(
-          erroresServidor,
-        );
-
         throw new Error(
           contenido.error ??
-            "No se ha podido guardar la publicación.",
+            "No se han podido actualizar los partidos.",
         );
       }
 
-      const publicacionGuardada =
-        contenido.data.publicacion;
-
-      const datosGuardados =
-        extraerDatosPublicacion(
-          publicacionGuardada,
+      const resultado =
+        combinarPartidos(
+          proyecto.partidos,
+          contenido.data.partidos,
         );
 
-      setFormulario(
-        datosGuardados,
+      setProyecto((anterior) => ({
+        ...anterior,
+
+        partidos:
+          resultado.partidos,
+      }));
+
+      setResumenActualizacion(
+        resultado.resumen,
       );
 
-      setUltimaVersionGuardada(
-        datosGuardados,
-      );
-
-      setPublicacionId(
-        publicacionGuardada.id,
-      );
-
-      setErroresCampos({});
-      setGuardadoCorrectamente(
-        true,
-      );
-
-      if (esNueva) {
-        window.history.replaceState(
-          {},
-          "",
-          `/panel/publicaciones/partidos/${publicacionGuardada.id}`,
+      if (
+        resultado.resumen.nuevos === 0 &&
+        resultado.resumen.modificados === 0 &&
+        resultado.resumen.noEncontrados === 0
+      ) {
+        setMensaje(
+          "Los partidos están actualizados.",
+        );
+      } else {
+        setMensaje(
+          "Importación completada. Revisa los cambios antes de guardar.",
         );
       }
     } catch (error) {
-      console.error(
-        "Error guardando la publicación:",
-        error,
+      setError(
+        error instanceof Error
+          ? error.message
+          : "No se han podido actualizar los partidos.",
+      );
+    } finally {
+      finalizarOperacion();
+    }
+  }
+
+  // ====================================================
+  // GUARDAR PUBLICACIÓN
+  // ====================================================
+
+  async function guardarPublicacion(
+    estado: EstadoPublicacionPartidos,
+  ) {
+    if (
+      archivada ||
+      !iniciarOperacion("guardar")
+    ) {
+      return;
+    }
+
+    try {
+      const datos = {
+        ...proyecto,
+
+        estado,
+
+        partidos:
+          normalizarOrden(
+            proyecto.partidos,
+          ),
+
+        partidosPorImagen: 20,
+      };
+
+      const respuesta = await fetch(
+        `${RUTA_API}/${encodeURIComponent(proyecto.id)}`,
+        {
+          method: "PATCH",
+
+          credentials: "same-origin",
+
+          headers: {
+            Accept: "application/json",
+
+            "Content-Type":
+              "application/json",
+          },
+
+          body:
+            JSON.stringify(datos),
+        },
       );
 
-      setErrorGeneral(
+      const contenido =
+        await respuesta.json() as RespuestaPublicacionPartidos;
+
+      if (
+        !respuesta.ok ||
+        !contenido.ok ||
+        !contenido.data?.publicacion
+      ) {
+        const erroresCampos =
+          contenido.errores
+            ?.map(
+              (error) =>
+                error.mensaje,
+            )
+            .join("\n");
+
+        throw new Error(
+          erroresCampos ||
+          contenido.error ||
+          "No se ha podido guardar la publicación.",
+        );
+      }
+
+      const publicacion =
+        prepararPublicacion(
+          contenido.data.publicacion,
+        );
+
+      setProyecto(publicacion);
+
+      setProyectoGuardado(publicacion);
+
+      setMensaje(
+        estado === "finalizada"
+          ? "La publicación se ha guardado y finalizado correctamente."
+          : "Los cambios se han guardado correctamente.",
+      );
+    } catch (error) {
+      setError(
         error instanceof Error
           ? error.message
           : "No se ha podido guardar la publicación.",
       );
     } finally {
-      setGuardando(false);
+      finalizarOperacion();
     }
-  };
+  }
 
-  const archivar = async () => {
+  // ====================================================
+  // ARCHIVAR PUBLICACIÓN
+  // ====================================================
+
+  async function archivarPublicacion() {
     if (
-      !publicacionId ||
-      archivando ||
-      guardando
+      ocupado ||
+      archivada
     ) {
+      return;
+    }
+
+    if (datosModificados) {
+      setError(
+        "Guarda los cambios antes de archivar la publicación.",
+      );
+
       return;
     }
 
     const confirmado =
       window.confirm(
-        "¿Quieres archivar esta publicación? Podrás seguir consultándola desde el historial de archivadas.",
+        `¿Quieres archivar "${proyecto.nombre}"?`,
       );
 
-    if (!confirmado) {
+    if (
+      !confirmado ||
+      !iniciarOperacion("archivar")
+    ) {
       return;
     }
 
     try {
-      setArchivando(true);
-      setErrorGeneral(null);
+      const respuesta = await fetch(
+        `${RUTA_API}/${encodeURIComponent(proyecto.id)}`,
+        {
+          method: "DELETE",
 
-      const respuesta =
-        await fetch(
-          `/api/panel/publicaciones/partidos/${encodeURIComponent(
-            publicacionId,
-          )}`,
-          {
-            method: "DELETE",
+          credentials: "same-origin",
 
-            credentials:
-              "same-origin",
-
-            headers: {
-              Accept:
-                "application/json",
-            },
+          headers: {
+            Accept: "application/json",
           },
-        );
+        },
+      );
 
       const contenido =
-        (await respuesta.json()) as
-          RespuestaPublicacionPartidos;
+        await respuesta.json() as RespuestaPublicacionPartidos;
 
       if (
         !respuesta.ok ||
-        !contenido.ok ||
-        !contenido.data
-          ?.publicacion
+        !contenido.ok
       ) {
         throw new Error(
           contenido.error ??
@@ -859,331 +1346,670 @@ export default function GeneradorPartidosPublicacion({
         );
       }
 
-      window.location.href =
-        "/panel/publicaciones/partidos";
-    } catch (error) {
-      console.error(
-        "Error archivando la publicación:",
-        error,
+      window.location.assign(
+        RUTA_PANEL,
       );
-
-      setErrorGeneral(
+    } catch (error) {
+      setError(
         error instanceof Error
           ? error.message
           : "No se ha podido archivar la publicación.",
       );
     } finally {
-      setArchivando(false);
+      finalizarOperacion();
     }
-  };
+  }
 
-  const ocupado =
-    guardando || archivando;
+  // ====================================================
+  // REABRIR PUBLICACIÓN ARCHIVADA
+  // ====================================================
+
+  async function reabrirPublicacion() {
+    if (
+      !archivada ||
+      !iniciarOperacion("guardar")
+    ) {
+      return;
+    }
+
+    try {
+      const respuesta = await fetch(
+        `${RUTA_API}/${encodeURIComponent(proyecto.id)}`,
+        {
+          method: "PATCH",
+
+          credentials: "same-origin",
+
+          headers: {
+            Accept: "application/json",
+
+            "Content-Type":
+              "application/json",
+          },
+
+          body: JSON.stringify({
+            ...proyecto,
+
+            estado: "borrador",
+          }),
+        },
+      );
+
+      const contenido =
+        await respuesta.json() as RespuestaPublicacionPartidos;
+
+      if (
+        !respuesta.ok ||
+        !contenido.ok ||
+        !contenido.data?.publicacion
+      ) {
+        throw new Error(
+          contenido.error ??
+            "No se ha podido reabrir la publicación.",
+        );
+      }
+
+      const publicacion =
+        prepararPublicacion(
+          contenido.data.publicacion,
+        );
+
+      setProyecto(publicacion);
+
+      setProyectoGuardado(publicacion);
+
+      setMensaje(
+        "La publicación vuelve a estar disponible como borrador.",
+      );
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "No se ha podido reabrir la publicación.",
+      );
+    } finally {
+      finalizarOperacion();
+    }
+  }
+
+  // ====================================================
+  // INTERFAZ
+  // ====================================================
 
   return (
-    <div className="grid gap-6">
-      <section className="overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-lowest shadow-sm">
-        <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-bold text-on-surface sm:text-2xl">
-                {publicacionId
-                  ? "Editar publicación"
-                  : "Nueva publicación"}
-              </h1>
+    <div className="space-y-5">
 
-              <span
-                className={`rounded-full px-3 py-1 text-xs font-bold ${
-                  formulario.estado ===
-                  "finalizada"
-                    ? "bg-success-container text-on-success-container"
-                    : formulario.estado ===
-                        "archivada"
-                      ? "bg-surface-container-high text-on-surface-variant"
-                      : "bg-primary-fixed text-on-primary-fixed"
-                }`}
-              >
-                {formulario.estado ===
-                "finalizada"
-                  ? "Finalizada"
-                  : formulario.estado ===
-                      "archivada"
-                    ? "Archivada"
-                    : "Borrador"}
+      {/* ===============================================
+          CABECERA DEL PROYECTO
+      =============================================== */}
+
+      <section className="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-5 shadow-sm sm:p-6">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-secondary-container px-3 py-1 text-xs font-semibold text-on-secondary-container">
+                {NOMBRES_ESTADO[proyecto.estado]}
               </span>
 
               {datosModificados && (
-                <span className="rounded-full bg-secondary-fixed px-3 py-1 text-xs font-bold text-on-secondary-fixed">
+                <span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-600">
                   Cambios sin guardar
                 </span>
               )}
             </div>
 
+            <h1 className="mt-3 text-2xl font-bold text-on-surface">
+              {proyecto.nombre}
+            </h1>
+
             <p className="mt-1 text-sm text-on-surface-variant">
-              Configura, revisa y descarga
-              las imágenes de partidos para
-              Instagram.
+              {formatearFecha(proyecto.fechaInicio)}
+              {" – "}
+              {formatearFecha(proyecto.fechaFin)}
             </p>
           </div>
 
-          <a
-            href="/panel/publicaciones/partidos"
-            className="inline-flex min-h-10 items-center justify-center rounded-xl border border-outline-variant px-4 py-2 text-sm font-bold text-on-surface-variant transition-colors hover:border-primary hover:text-primary"
-          >
-            Volver al historial
-          </a>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setMostrarConfiguracion(
+                  (anterior) => !anterior,
+                )
+              }
+              className="min-h-10 rounded-xl border border-outline-variant px-4 text-sm font-semibold text-on-surface-variant transition hover:border-primary hover:text-primary"
+            >
+              Configuración
+            </button>
+
+            {!archivada && (
+              <button
+                type="button"
+                disabled={ocupado}
+                onClick={() => {
+                  void actualizarDesdeOrigen();
+                }}
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-primary px-4 text-sm font-bold text-primary transition hover:bg-primary-container disabled:opacity-40"
+              >
+                {operacion === "actualizar" ? (
+                  <IndicadorCarga />
+                ) : (
+                  <svg
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M20 7v5h-5M4 17v-5h5" />
+
+                    <path d="M6 8a7 7 0 0 1 12-2l2 6M18 16a7 7 0 0 1-12 2l-2-6" />
+                  </svg>
+                )}
+
+                {operacion === "actualizar"
+                  ? "Actualizando..."
+                  : "Actualizar partidos"}
+              </button>
+            )}
+
+            {!archivada ? (
+              <button
+                type="button"
+                disabled={
+                  ocupado ||
+                  !datosModificados
+                }
+                onClick={() => {
+                  void guardarPublicacion(
+                    proyecto.estado,
+                  );
+                }}
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-bold text-on-primary transition hover:opacity-90 disabled:opacity-40"
+              >
+                {operacion === "guardar" && (
+                  <IndicadorCarga />
+                )}
+
+                Guardar cambios
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={ocupado}
+                onClick={() => {
+                  void reabrirPublicacion();
+                }}
+                className="min-h-10 rounded-xl bg-primary px-5 text-sm font-bold text-on-primary disabled:opacity-40"
+              >
+                Reabrir proyecto
+              </button>
+            )}
+          </div>
         </div>
 
-        {errorGeneral && (
-          <div
-            className="border-t border-error/30 bg-error-container px-5 py-3 text-sm text-on-error-container sm:px-6"
-            role="alert"
-          >
-            <p className="font-bold">
-              No se han podido guardar los
-              cambios
+        {/* RESUMEN DE PARTIDOS */}
+
+        <div className="mt-5 grid grid-cols-2 gap-2 lg:grid-cols-5">
+          <div className="rounded-xl bg-surface-container-low p-3">
+            <p className="text-2xl font-black text-primary">
+              {partidosVisibles.length}
             </p>
 
-            <p className="mt-1">
-              {errorGeneral}
+            <p className="text-xs text-on-surface-variant">
+              Partidos visibles
             </p>
           </div>
-        )}
 
-        {guardadoCorrectamente && (
-          <div
-            className="border-t border-success/30 bg-success-container px-5 py-3 text-sm font-semibold text-on-success-container sm:px-6"
-            role="status"
-          >
-            La publicación se ha guardado
-            correctamente.
-          </div>
-        )}
+          <div className="rounded-xl bg-surface-container-low p-3">
+            <p className="text-2xl font-black text-primary">
+              {
+                proyecto.partidos.filter(
+                  (partido) =>
+                    !partido.visible,
+                ).length
+              }
+            </p>
 
-        {Object.keys(
-          erroresCampos,
-        ).length > 0 && (
-          <div className="border-t border-outline-variant/60 bg-surface-container-low px-5 py-3 text-xs text-error sm:px-6">
-            <ul className="list-disc space-y-1 pl-5">
-              {Object.entries(
-                erroresCampos,
-              ).map(
-                ([
-                  campo,
-                  mensaje,
-                ]) => (
-                  <li key={campo}>
-                    {mensaje}
-                  </li>
-                ),
-              )}
-            </ul>
+            <p className="text-xs text-on-surface-variant">
+              Ocultos
+            </p>
           </div>
-        )}
+
+          <div className="rounded-xl bg-amber-500/5 p-3">
+            <p className="text-2xl font-black text-amber-600">
+              {totalModificados}
+            </p>
+
+            <p className="text-xs text-on-surface-variant">
+              Modificados
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-red-500/5 p-3">
+            <p className="text-2xl font-black text-red-600">
+              {totalCancelados}
+            </p>
+
+            <p className="text-xs text-on-surface-variant">
+              Cancelados
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-blue-500/5 p-3">
+            <p className="text-2xl font-black text-blue-600">
+              {totalAplazados}
+            </p>
+
+            <p className="text-xs text-on-surface-variant">
+              Aplazados
+            </p>
+          </div>
+        </div>
       </section>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(440px,0.85fr)]">
-        <div className="grid min-w-0 gap-6">
-          <ConfiguracionPublicacionPartidos
-            nombre={
-              formulario.nombre
-            }
-            titulo={
-              formulario.titulo
-            }
-            idioma={
-              formulario.idioma
-            }
-            fechaInicio={
-              formulario.fechaInicio
-            }
-            fechaFin={
-              formulario.fechaFin
-            }
-            partidosPorImagen={
-              formulario.partidosPorImagen
-            }
-            alCambiarNombre={(
-              nombre,
-            ) =>
-              actualizarFormulario(
-                "nombre",
-                nombre,
-              )
-            }
-            alCambiarTitulo={(
-              titulo,
-            ) =>
-              actualizarFormulario(
-                "titulo",
-                titulo,
-              )
-            }
-            alCambiarIdioma={
-              cambiarIdioma
-            }
-            alCambiarPeriodo={(
-            fechaInicio,
-            fechaFin,
-            ) => {
-            setFormulario(
-                (
-                formularioActual,
-                ) => ({
-                ...formularioActual,
-                fechaInicio,
-                fechaFin,
-                }),
-            );
+      {/* ===============================================
+          CONFIGURACIÓN GENERAL
+      =============================================== */}
 
-            setErrorGeneral(null);
-            setGuardadoCorrectamente(false);
+      {mostrarConfiguracion && (
+        <section className="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-5 shadow-sm">
+          <h2 className="text-lg font-bold text-on-surface">
+            Configuración del proyecto
+          </h2>
 
-            setErroresCampos(
-                (erroresActuales) => {
-                const siguientesErrores = {
-                    ...erroresActuales,
-                };
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
 
-                delete siguientesErrores
-                    .fechaInicio;
+            <label className="space-y-2">
+              <span className="block text-sm font-semibold text-on-surface">
+                Nombre del proyecto
+              </span>
 
-                delete siguientesErrores
-                    .fechaFin;
+              <input
+                type="text"
+                value={proyecto.nombre}
+                disabled={deshabilitado}
+                maxLength={150}
+                onChange={(evento) =>
+                  actualizarProyecto(
+                    "nombre",
+                    evento.target.value,
+                  )
+                }
+                className="h-11 w-full rounded-xl border border-outline-variant bg-surface-container-low px-3 text-sm text-on-surface outline-none focus:border-primary"
+              />
+            </label>
 
-                return siguientesErrores;
-                },
-            );
-            }}
-            alCambiarPartidosPorImagen={(
-              cantidad,
-            ) =>
-              actualizarFormulario(
-                "partidosPorImagen",
-                cantidad,
-              )
-            }
-            deshabilitado={
-              ocupado
-            }
-          />
+            <label className="space-y-2">
+              <span className="block text-sm font-semibold text-on-surface">
+                Título de la imagen
+              </span>
+
+              <input
+                type="text"
+                value={proyecto.titulo}
+                disabled={deshabilitado}
+                maxLength={150}
+                onChange={(evento) =>
+                  actualizarProyecto(
+                    "titulo",
+                    evento.target.value,
+                  )
+                }
+                className="h-11 w-full rounded-xl border border-outline-variant bg-surface-container-low px-3 text-sm text-on-surface outline-none focus:border-primary"
+              />
+            </label>
+
+            <label className="space-y-2">
+              <span className="block text-sm font-semibold text-on-surface">
+                Idioma
+              </span>
+
+              <select
+                value={proyecto.idioma}
+                disabled={deshabilitado}
+                onChange={(evento) =>
+                  cambiarIdioma(
+                    evento.target.value as IdiomaPublicacionPartidos,
+                  )
+                }
+                className="h-11 w-full rounded-xl border border-outline-variant bg-surface-container-low px-3 text-sm text-on-surface outline-none focus:border-primary"
+              >
+                <option value="ca">
+                  Català
+                </option>
+
+                <option value="es">
+                  Castellano
+                </option>
+              </select>
+            </label>
+
+            <div className="space-y-2">
+              <span className="block text-sm font-semibold text-on-surface">
+                Periodo del proyecto
+              </span>
+
+              <div className="flex min-h-11 items-center rounded-xl bg-surface-container-low px-3 text-sm text-on-surface-variant">
+                {formatearFecha(proyecto.fechaInicio)}
+                {" – "}
+                {formatearFecha(proyecto.fechaFin)}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-xl bg-surface-container-low p-3 text-xs leading-5 text-on-surface-variant">
+            El tamaño de la imagen se calculará
+            automáticamente según los partidos visibles.
+            No es necesario seleccionar un número de
+            partidos por imagen.
+          </div>
+        </section>
+      )}
+
+      {/* ===============================================
+          MENSAJES
+      =============================================== */}
+
+      {error && (
+        <div
+          role="alert"
+          className="whitespace-pre-line rounded-xl border border-error/30 bg-error-container p-4 text-sm text-on-error-container"
+        >
+          {error}
+        </div>
+      )}
+
+      {mensaje && (
+        <div
+          role="status"
+          className="rounded-xl border border-primary/20 bg-primary-container/40 p-4 text-sm text-on-surface"
+        >
+          {mensaje}
+        </div>
+      )}
+
+      {/* ===============================================
+          RESULTADO DE LA ACTUALIZACIÓN
+      =============================================== */}
+
+      {resumenActualizacion && (
+        <section className="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-4 shadow-sm">
+
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-bold text-on-surface">
+              Resultado de la actualización
+            </h2>
+
+            <button
+              type="button"
+              aria-label="Cerrar resumen"
+              onClick={() =>
+                setResumenActualizacion(null)
+              }
+              className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container-high"
+            >
+              ×
+            </button>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+
+            <div className="rounded-lg bg-surface-container-low p-3">
+              <p className="text-xl font-bold text-primary">
+                {resumenActualizacion.nuevos}
+              </p>
+
+              <p className="text-xs text-on-surface-variant">
+                Nuevos partidos
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-amber-500/5 p-3">
+              <p className="text-xl font-bold text-amber-600">
+                {resumenActualizacion.modificados}
+              </p>
+
+              <p className="text-xs text-on-surface-variant">
+                Modificados
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-red-500/5 p-3">
+              <p className="text-xl font-bold text-red-600">
+                {resumenActualizacion.noEncontrados}
+              </p>
+
+              <p className="text-xs text-on-surface-variant">
+                No encontrados
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-surface-container-low p-3">
+              <p className="text-xl font-bold text-on-surface">
+                {resumenActualizacion.sinCambios}
+              </p>
+
+              <p className="text-xs text-on-surface-variant">
+                Sin cambios de estado o datos existentes
+              </p>
+            </div>
+          </div>
+
+          {resumenActualizacion.noEncontrados > 0 && (
+            <div className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
+
+              <p className="text-sm font-bold text-on-surface">
+                Partidos pendientes de revisar
+              </p>
+
+              <p className="mt-1 text-xs leading-5 text-on-surface-variant">
+                Estos partidos ya no aparecen en la
+                consulta del periodo seleccionado.
+                Se han conservado para que puedas
+                decidir si quieres cancelarlos,
+                aplazarlos u ocultarlos.
+              </p>
+
+              <div className="mt-3 space-y-2">
+                {proyecto.partidos
+                  .filter(
+                    (partido) =>
+                      resumenActualizacion
+                        .partidosNoEncontrados
+                        .includes(partido.id),
+                  )
+                  .map((partido) => (
+                    <div
+                      key={partido.id}
+                      className="rounded-lg bg-surface-container-lowest p-3 text-sm font-semibold text-on-surface"
+                    >
+                      {partido.nombreEquipo}
+                      {" – "}
+                      {partido.nombreRival}
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {resumenActualizacion.conflictos.length > 0 && (
+            <div className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
+
+              <p className="text-sm font-bold text-on-surface">
+                Cambios manuales conservados
+              </p>
+
+              <p className="mt-1 text-xs text-on-surface-variant">
+                El origen ha actualizado datos que ya
+                habías modificado manualmente.
+                Revisa los siguientes campos:
+              </p>
+
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-on-surface-variant">
+                {resumenActualizacion.conflictos.map(
+                  (conflicto, indice) => (
+                    <li key={`${conflicto}-${indice}`}>
+                      {conflicto}
+                    </li>
+                  ),
+                )}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ===============================================
+          EDITOR Y PREVISUALIZACIÓN
+      =============================================== */}
+
+      <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(380px,0.85fr)]">
+
+        {/* EDITOR DE PARTIDOS */}
+
+        <div className="min-w-0 space-y-3">
+
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div>
+              <h2 className="text-lg font-bold text-on-surface">
+                Partidos del proyecto
+              </h2>
+
+              <p className="text-xs text-on-surface-variant">
+                {proyecto.partidos.length} partidos
+                {" · "}
+                {partidosVisibles.length} visibles
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={deshabilitado}
+              onClick={ordenarPartidos}
+              className="rounded-lg border border-outline-variant px-3 py-2 text-xs font-semibold text-on-surface-variant transition hover:border-primary hover:text-primary disabled:opacity-40"
+            >
+              Ordenar por fecha
+            </button>
+          </div>
 
           <EditorPartidosPublicacion
-            fechaInicio={
-              formulario.fechaInicio
-            }
-            fechaFin={
-              formulario.fechaFin
-            }
-            partidos={
-              formulario.partidos
-            }
-            partidosPorImagen={
-              formulario.partidosPorImagen
-            }
-            alCambiar={(
-              partidos,
-            ) =>
-              actualizarFormulario(
-                "partidos",
-                partidos,
-              )
-            }
-            deshabilitado={
-              ocupado
-            }
+            fechaInicio={proyecto.fechaInicio}
+            fechaFin={proyecto.fechaFin}
+            partidos={proyecto.partidos}
+            partidosPorImagen={20}
+            alCambiar={actualizarPartidos}
+            deshabilitado={deshabilitado}
           />
         </div>
+
+        {/* PREVISUALIZACIÓN */}
 
         <div className="min-w-0 xl:sticky xl:top-5">
           <PrevisualizacionPublicacionPartidos
-            nombre={
-              formulario.nombre
-            }
-            titulo={
-              formulario.titulo
-            }
-            idioma={
-              formulario.idioma
-            }
-            partidos={
-              formulario.partidos
-            }
-            partidosPorImagen={
-              formulario.partidosPorImagen
-            }
-            fondo={
-              formulario.fondo
-            }
-            deshabilitado={
-              ocupado
-            }
+            nombre={proyecto.nombre}
+            titulo={proyecto.titulo}
+            idioma={proyecto.idioma}
+            partidos={partidosVisibles}
+            partidosPorImagen={20}
+            fondo={proyecto.fondo}
+            deshabilitado={ocupado}
           />
         </div>
       </div>
 
-      <section className=" bottom-3 z-20 rounded-2xl border border-outline-variant/60 bg-surface-container-lowest/95 p-4 shadow-xl backdrop-blur sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-          {publicacionId && (
-            <button
-              type="button"
-              onClick={archivar}
-              disabled={
-                ocupado
+      {/* ===============================================
+          ACCIONES FINALES
+      =============================================== */}
+
+      <section className="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-4 shadow-sm sm:p-5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+
+          <a
+            href={RUTA_PANEL}
+            onClick={(evento) => {
+              if (ocupado) {
+                evento.preventDefault();
+
+                return;
               }
-              className="min-h-11 rounded-xl border border-error/40 px-5 py-3 text-sm font-bold text-error transition-colors hover:bg-error-container disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {archivando
-                ? "Archivando..."
-                : "Archivar"}
-            </button>
+
+              if (
+                datosModificados &&
+                !window.confirm(
+                  "Tienes cambios sin guardar. ¿Quieres salir igualmente?",
+                )
+              ) {
+                evento.preventDefault();
+              }
+            }}
+            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-outline-variant px-5 text-sm font-semibold text-on-surface-variant"
+          >
+            Volver al historial
+          </a>
+
+          {!archivada && (
+            <div className="flex flex-col gap-2 sm:flex-row">
+
+              <button
+                type="button"
+                disabled={
+                  ocupado ||
+                  datosModificados
+                }
+                onClick={() => {
+                  void archivarPublicacion();
+                }}
+                className="min-h-11 rounded-xl border border-error/40 px-4 text-sm font-semibold text-error disabled:opacity-40"
+              >
+                {operacion === "archivar"
+                  ? "Archivando..."
+                  : "Archivar"}
+              </button>
+
+              <button
+                type="button"
+                disabled={
+                  ocupado ||
+                  (
+                    !datosModificados &&
+                    proyecto.estado === "borrador"
+                  )
+                }
+                onClick={() => {
+                  void guardarPublicacion(
+                    "borrador",
+                  );
+                }}
+                className="min-h-11 rounded-xl border border-primary px-5 text-sm font-bold text-primary disabled:opacity-40"
+              >
+                Guardar borrador
+              </button>
+
+              <button
+                type="button"
+                disabled={
+                  ocupado ||
+                  partidosVisibles.length === 0
+                }
+                onClick={() => {
+                  void guardarPublicacion(
+                    "finalizada",
+                  );
+                }}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-bold text-on-primary disabled:opacity-40"
+              >
+                {operacion === "guardar" && (
+                  <IndicadorCarga />
+                )}
+
+                Guardar y finalizar
+              </button>
+            </div>
           )}
-
-          <button
-            type="button"
-            onClick={() =>
-              guardar(
-                "borrador",
-              )
-            }
-            disabled={
-              ocupado ||
-              (!datosModificados &&
-                formulario.estado ===
-                  "borrador")
-            }
-            className="min-h-11 rounded-xl border border-primary px-5 py-3 text-sm font-bold text-primary transition-colors hover:bg-primary-fixed disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {guardando
-              ? "Guardando..."
-              : "Guardar borrador"}
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              guardar(
-                "finalizada",
-              )
-            }
-            disabled={
-              ocupado ||
-              formulario.partidos.filter(
-                (partido) =>
-                  partido.visible,
-              ).length === 0
-            }
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-bold text-on-primary transition-colors hover:bg-on-primary-container disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {guardando && (
-              <span
-                className="h-4 w-4 animate-spin rounded-full border-2 border-on-primary/40 border-t-on-primary"
-                aria-hidden="true"
-              />
-            )}
-
-            Guardar y finalizar
-          </button>
         </div>
       </section>
     </div>

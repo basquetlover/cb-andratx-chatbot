@@ -8,85 +8,60 @@ import { NOMBRE_COOKIE_SESION } from "@servicios/seguridad/cookieSesion";
 
 export const prerender = false;
 
-const rutaActual =
-  "/panel/publicaciones/partidos";
+const rutaActual = "/panel/publicaciones/partidos";
 
-const tokenSesion =
-  Astro.cookies.get(
-    NOMBRE_COOKIE_SESION,
-  )?.value;
+const tokenSesion = Astro.cookies.get(NOMBRE_COOKIE_SESION)?.value;
 
 if (!tokenSesion) {
   return Astro.redirect(
-    `/iniciar-sesion?redirect=${encodeURIComponent(
-      rutaActual,
-    )}`,
+    `/iniciar-sesion?redirect=${encodeURIComponent(rutaActual)}`,
   );
 }
 
 let sesion;
 
 try {
-  sesion =
-    await obtenerUsuarioSesion(tokenSesion);
+  sesion = await obtenerUsuarioSesion(tokenSesion);
 } catch (error) {
-  console.error(
-    "Error comprobando la sesión en el historial de publicaciones de partidos:",
-    error,
-  );
+  console.error("Error comprobando la sesión:", error);
 
-  return Astro.redirect(
-    "/panel/acceso-denegado?motivo=sesion",
-  );
+  return Astro.redirect("/panel/acceso-denegado?motivo=sesion");
 }
 
 if (!sesion) {
-  Astro.cookies.delete(
-    NOMBRE_COOKIE_SESION,
-    {
-      path: "/",
-    },
-  );
+  Astro.cookies.delete(NOMBRE_COOKIE_SESION, {
+    path: "/",
+  });
 
   return Astro.redirect(
-    `/iniciar-sesion?redirect=${encodeURIComponent(
-      rutaActual,
-    )}`,
+    `/iniciar-sesion?redirect=${encodeURIComponent(rutaActual)}`,
   );
 }
 
 let autorizado = false;
 
 try {
-  autorizado =
-    await comprobarPermisoUsuario(
-      sesion.acceso,
-      "publicaciones.gestionar",
-    );
+  autorizado = await comprobarPermisoUsuario(
+    sesion.acceso,
+    "publicaciones.gestionar",
+  );
 } catch (error) {
-  console.error(
-    "Error comprobando el permiso publicaciones.gestionar:",
-    error,
-  );
+  console.error("Error comprobando los permisos:", error);
 
-  return Astro.redirect(
-    "/panel/acceso-denegado?motivo=permisos",
-  );
+  return Astro.redirect("/panel/acceso-denegado?motivo=permisos");
 }
 
 if (!autorizado) {
-  return Astro.redirect(
-    "/panel/acceso-denegado",
-  );
+  return Astro.redirect("/panel/acceso-denegado");
 }
+
+Astro.response.headers.set("Cache-Control", "private, no-store, max-age=0");
 ---
 
 <LayoutPanel
   title="Publicaciones de partidos"
-  description="Crea, modifica y recupera las configuraciones utilizadas para generar publicaciones de Instagram."
+  description="Crea, edita y recupera las publicaciones semanales de partidos del club."
   anchoCompleto
 >
-  <HistorialPublicacionesPartidos
-    client:load
-  />
+  <HistorialPublicacionesPartidos client:load />
 </LayoutPanel>

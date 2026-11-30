@@ -1,19 +1,28 @@
+
 import {
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 
 import BuscadorRivalFbib from "./BuscadorRivalFbib";
+
 import SelectorEquipoClubPublicacion, {
   type EquipoClubPublicacion,
 } from "./SelectorEquipoClubPublicacion";
+
 import SelectorLogoRival from "./SelectorLogoRival";
 
 import type {
   EstadoPartidoPublicacion,
   PartidoPublicacion,
+  DatosOriginalesPartidoPublicacion,
   RivalFbibPublicacion,
 } from "@tipos/PublicacionPartidosPanel";
+
+// ======================================================
+// TIPOS
+// ======================================================
 
 interface Propiedades {
   orden: number;
@@ -27,60 +36,382 @@ interface Propiedades {
   deshabilitado?: boolean;
 }
 
+type EstadoSeleccionable = Exclude<
+  EstadoPartidoPublicacion,
+  "descansa"
+>;
+
 interface EstadoFormulario {
-  estado:
-    EstadoPartidoPublicacion;
+  estado: EstadoSeleccionable;
 
   equipoId: string | null;
+
   equipoFbibId: string | null;
+
   imagenEquipo: string | null;
+
   nombreEquipo: string;
 
-  fecha: string;
-  hora: string;
-
-  local: boolean | null;
-
   rivalFbibId: string | null;
+
   nombreRival: string;
+
   logoRival: string | null;
 
-  municipio: string;
-  pabellon: string;
+  categoria: string;
+
+  competicion: string;
+
+  nivel: string;
+
+  grupo: string;
+
+  jornada: string;
+
+  fecha: string;
+
+  hora: string;
+
+  equipacion: string;
+
+  local: boolean;
+
   campo: string;
+
+  direccion: string;
+
+  localidad: string;
+
+  codigoPostal: string;
+
+  mostrarMarcaEstado: boolean;
 }
 
-function crearEstadoInicial():
-  EstadoFormulario {
+// ======================================================
+// CONFIGURACIÓN
+// ======================================================
+
+const ESCUDO_CLUB =
+  "/favicon.svg";
+
+const CLASE_INPUT =
+  "min-h-11 w-full min-w-0 rounded-xl border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:opacity-50";
+
+const ESTADOS_DISPONIBLES: {
+  valor: EstadoSeleccionable;
+
+  nombre: string;
+
+  color: string;
+}[] = [
+  {
+    valor: "partido",
+
+    nombre: "Normal",
+
+    color:
+      "text-on-surface-variant",
+  },
+  {
+    valor: "modificado",
+
+    nombre: "Modificado",
+
+    color:
+      "text-amber-600",
+  },
+  {
+    valor: "cancelado",
+
+    nombre: "Cancelado",
+
+    color:
+      "text-red-600",
+  },
+  {
+    valor: "aplazado",
+
+    nombre: "Aplazado",
+
+    color:
+      "text-blue-600",
+  },
+];
+
+// ======================================================
+// ESTADO INICIAL
+// ======================================================
+
+function crearEstadoInicial(): EstadoFormulario {
   return {
     estado: "partido",
 
     equipoId: null,
+
     equipoFbibId: null,
-    imagenEquipo: null,
+
+    imagenEquipo:
+      ESCUDO_CLUB,
+
     nombreEquipo: "",
 
+    rivalFbibId: null,
+
+    nombreRival: "",
+
+    logoRival: null,
+
+    categoria: "",
+
+    competicion: "",
+
+    nivel: "",
+
+    grupo: "",
+
+    jornada: "",
+
     fecha: "",
+
     hora: "",
+
+    equipacion: "",
 
     local: true,
 
-    rivalFbibId: null,
-    nombreRival: "",
-    logoRival: null,
-
-    municipio: "",
-    pabellon: "",
     campo: "",
+
+    direccion: "",
+
+    localidad: "",
+
+    codigoPostal: "",
+
+    mostrarMarcaEstado: false,
   };
 }
 
+// ======================================================
+// UTILIDADES
+// ======================================================
+
+function textoNullable(
+  valor: string,
+): string | null {
+  return valor.trim() || null;
+}
+
+function esFechaValida(
+  valor: string,
+): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+    return false;
+  }
+
+  const fecha = new Date(
+    `${valor}T12:00:00Z`,
+  );
+
+  return (
+    !Number.isNaN(fecha.getTime()) &&
+    fecha.toISOString().slice(0, 10) === valor
+  );
+}
+
+function esHoraValida(
+  valor: string,
+): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(
+    valor,
+  );
+}
+
+// ======================================================
+// ICONOS
+// ======================================================
+
+type NombreIcono =
+  | "mas"
+  | "cerrar"
+  | "buscar"
+  | "check"
+  | "alerta"
+  | "camiseta";
+
+function Icono({
+  nombre,
+
+  clase = "h-4 w-4",
+}: {
+  nombre: NombreIcono;
+
+  clase?: string;
+}) {
+  const trazados: Record<
+    NombreIcono,
+    ReactNode
+  > = {
+    mas: (
+      <path d="M12 5v14M5 12h14" />
+    ),
+
+    cerrar: (
+      <path d="m6 6 12 12M18 6 6 18" />
+    ),
+
+    buscar: (
+      <>
+        <circle
+          cx="11"
+          cy="11"
+          r="7"
+        />
+
+        <path d="m20 20-4-4" />
+      </>
+    ),
+
+    check: (
+      <path d="m5 12 4 4L19 6" />
+    ),
+
+    alerta: (
+      <>
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+        />
+
+        <path d="M12 8v4M12 16h.01" />
+      </>
+    ),
+
+    camiseta: (
+      <path d="m8 3-5 3-2 6 5 2v7h12v-7l5-2-2-6-5-3a4 4 0 0 1-8 0Z" />
+    ),
+  };
+
+  return (
+    <svg
+      className={clase}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {trazados[nombre]}
+    </svg>
+  );
+}
+
+// ======================================================
+// CAMPOS DEL FORMULARIO
+// ======================================================
+
+function CampoFormulario({
+  nombre,
+
+  obligatorio = false,
+
+  error,
+
+  clase = "",
+
+  children,
+}: {
+  nombre: string;
+
+  obligatorio?: boolean;
+
+  error?: string;
+
+  clase?: string;
+
+  children: ReactNode;
+}) {
+  return (
+    <label
+      className={`block min-w-0 space-y-1.5 ${clase}`}
+    >
+      <span className="block text-xs font-semibold text-on-surface">
+        {nombre}
+
+        {obligatorio && (
+          <span className="ml-1 text-error">
+            *
+          </span>
+        )}
+      </span>
+
+      {children}
+
+      {error && (
+        <span className="block text-[11px] font-medium text-error">
+          {error}
+        </span>
+      )}
+    </label>
+  );
+}
+
+// ======================================================
+// SECCIONES
+// ======================================================
+
+function SeccionFormulario({
+  titulo,
+
+  descripcion,
+
+  children,
+}: {
+  titulo: string;
+
+  descripcion?: string;
+
+  children: ReactNode;
+}) {
+  return (
+    <section className="rounded-xl border border-outline-variant/50 bg-surface-container-lowest p-4">
+
+      <h4 className="text-sm font-bold text-on-surface">
+        {titulo}
+      </h4>
+
+      {descripcion && (
+        <p className="mt-1 text-xs leading-5 text-on-surface-variant">
+          {descripcion}
+        </p>
+      )}
+
+      <div className="mt-4">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+// ======================================================
+// COMPONENTE PRINCIPAL
+// ======================================================
+
 export default function FormularioPartidoManual({
   orden,
+
   alAnadir,
+
   alCancelar,
+
   deshabilitado = false,
 }: Propiedades) {
+  // ====================================================
+  // ESTADOS
+  // ====================================================
+
   const [
     formulario,
     setFormulario,
@@ -91,302 +422,238 @@ export default function FormularioPartidoManual({
   const [
     errores,
     setErrores,
-  ] = useState<
-    Record<string, string>
-  >({});
+  ] = useState<Record<string, string>>(
+    {},
+  );
 
   const [
     buscadorAbierto,
     setBuscadorAbierto,
   ] = useState(false);
 
-  const actualizarCampo = <
+  // ====================================================
+  // DATOS DERIVADOS
+  // ====================================================
+
+  const fechaObligatoria =
+    formulario.estado === "partido" ||
+    formulario.estado === "modificado";
+
+  const nombreLocal =
+    formulario.local
+      ? formulario.nombreEquipo
+      : formulario.nombreRival;
+
+  const nombreVisitante =
+    formulario.local
+      ? formulario.nombreRival
+      : formulario.nombreEquipo;
+
+  const escudoClub =
+    formulario.imagenEquipo ??
+    ESCUDO_CLUB;
+
+  const escudoLocal =
+    formulario.local
+      ? escudoClub
+      : formulario.logoRival;
+
+  const escudoVisitante =
+    formulario.local
+      ? formulario.logoRival
+      : escudoClub;
+
+  // ====================================================
+  // ACTUALIZAR CAMPOS
+  // ====================================================
+
+  function actualizarCampo<
     Campo extends keyof EstadoFormulario,
   >(
     campo: Campo,
-    valor:
-      EstadoFormulario[Campo],
-  ) => {
-    setFormulario(
-      (formularioActual) => ({
-        ...formularioActual,
-        [campo]: valor,
-      }),
-    );
 
-    setErrores(
-      (erroresActuales) => {
-        if (
-          !erroresActuales[campo]
-        ) {
-          return erroresActuales;
-        }
+    valor: EstadoFormulario[Campo],
+  ) {
+    if (deshabilitado) {
+      return;
+    }
 
-        const siguientesErrores = {
-          ...erroresActuales,
-        };
+    setFormulario((anterior) => ({
+      ...anterior,
 
-        delete siguientesErrores[
-          campo
-        ];
+      [campo]: valor,
+    }));
 
-        return siguientesErrores;
-      },
-    );
-  };
+    limpiarErrores(campo);
+  }
 
-  const limpiarErrores = (
+  function limpiarErrores(
     ...campos: string[]
-  ) => {
-    setErrores(
-      (erroresActuales) => {
-        const siguientesErrores = {
-          ...erroresActuales,
-        };
+  ) {
+    setErrores((anteriores) => {
+      const siguientes = {
+        ...anteriores,
+      };
 
-        campos.forEach((campo) => {
-          delete siguientesErrores[
-            campo
-          ];
-        });
+      for (const campo of campos) {
+        delete siguientes[campo];
+      }
 
-        return siguientesErrores;
-      },
+      return siguientes;
+    });
+  }
+
+  // ====================================================
+  // CAMBIAR ESTADO
+  // ====================================================
+
+  function cambiarEstado(
+    estado: EstadoSeleccionable,
+  ) {
+    if (deshabilitado) {
+      return;
+    }
+
+    setFormulario((anterior) => ({
+      ...anterior,
+
+      estado,
+
+      mostrarMarcaEstado:
+        estado !== "partido",
+    }));
+
+    limpiarErrores(
+      "estado",
+      "fecha",
     );
-  };
+  }
 
-  const cambiarEstado = (
-    estado:
-      EstadoPartidoPublicacion,
-  ) => {
-    setFormulario(
-      (formularioActual) => {
-        if (
-          estado !== "descansa"
-        ) {
-          return {
-            ...formularioActual,
-            estado,
-            local:
-              formularioActual.local ??
-              true,
-          };
-        }
+  // ====================================================
+  // SELECCIONAR EQUIPO DEL CLUB
+  // ====================================================
 
-        return {
-          ...formularioActual,
+  function seleccionarEquipoClub(
+    equipo: EquipoClubPublicacion | null,
+  ) {
+    if (deshabilitado) {
+      return;
+    }
 
-          estado,
-
-          fecha: "",
-          hora: "",
-
-          local: null,
-
-          rivalFbibId: null,
-          nombreRival: "",
-          logoRival: null,
-
-          municipio: "",
-          pabellon: "",
-          campo: "",
-        };
-      },
-    );
-
-    setErrores({});
-    setBuscadorAbierto(false);
-  };
-
-  const seleccionarEquipoClub = (
-    equipo:
-      EquipoClubPublicacion | null,
-  ) => {
     if (!equipo) {
-      setFormulario(
-        (formularioActual) => ({
-          ...formularioActual,
+      setFormulario((anterior) => ({
+        ...anterior,
 
-          equipoId: null,
-          equipoFbibId: null,
-          imagenEquipo: null,
-          nombreEquipo: "",
-        }),
-      );
+        equipoId: null,
+
+        equipoFbibId: null,
+
+        imagenEquipo:
+          ESCUDO_CLUB,
+
+        nombreEquipo: "",
+
+        categoria: "",
+
+        nivel: "",
+      }));
 
       return;
     }
 
-    setFormulario(
-      (formularioActual) => ({
-        ...formularioActual,
+    setFormulario((anterior) => ({
+      ...anterior,
 
-        equipoId: equipo.id,
+      equipoId:
+        equipo.id,
 
-        equipoFbibId:
-          equipo.idEquipoFbib,
+      equipoFbibId:
+        equipo.idEquipoFbib,
 
-        imagenEquipo:
-          equipo.imagen,
+      imagenEquipo:
+        equipo.imagen ??
+        ESCUDO_CLUB,
 
-        nombreEquipo:
-          equipo.nombre,
-      }),
-    );
+      nombreEquipo:
+        equipo.nombre,
+
+      categoria:
+        equipo.categoria ??
+        "",
+
+      nivel:
+        equipo.nivel ??
+        "",
+    }));
 
     limpiarErrores(
       "equipoId",
       "nombreEquipo",
+      "categoria",
+      "nivel",
     );
-  };
+  }
 
-  const cambiarCondicion = (
-    local: boolean | null,
-  ) => {
-    setFormulario(
-      (formularioActual) => {
-        if (local === true) {
-          return {
-            ...formularioActual,
+  // ====================================================
+  // SELECCIONAR RIVAL
+  // ====================================================
 
-            local: true,
+  function seleccionarRival(
+    rival: RivalFbibPublicacion,
+  ) {
+    if (deshabilitado) {
+      return;
+    }
 
-            municipio: "",
-            campo:
-              formularioActual.pabellon,
-          };
-        }
+    setFormulario((anterior) => ({
+      ...anterior,
 
-        if (local === false) {
-          return {
-            ...formularioActual,
+      rivalFbibId:
+        rival.id,
 
-            local: false,
+      nombreRival:
+        rival.nombre,
 
-            pabellon: "",
-            campo:
-              formularioActual.municipio,
-          };
-        }
-
-        return {
-          ...formularioActual,
-          local: null,
-        };
-      },
-    );
-
-    limpiarErrores(
-      "campo",
-      "municipio",
-      "pabellon",
-    );
-  };
-
-  const seleccionarRival = (
-    rival:
-      RivalFbibPublicacion,
-  ) => {
-    setFormulario(
-      (formularioActual) => ({
-        ...formularioActual,
-
-        rivalFbibId:
-          rival.id,
-
-        nombreRival:
-          rival.nombre,
-
-        logoRival:
-          rival.escudo,
-      }),
-    );
+      logoRival:
+        rival.escudo ??
+        null,
+    }));
 
     limpiarErrores(
       "nombreRival",
     );
 
     setBuscadorAbierto(false);
-  };
+  }
 
-  const cambiarNombreRival = (
+  function cambiarNombreRival(
     nombreRival: string,
-  ) => {
-    setFormulario(
-      (formularioActual) => ({
-        ...formularioActual,
+  ) {
+    if (deshabilitado) {
+      return;
+    }
 
-        nombreRival,
-        rivalFbibId: null,
-      }),
-    );
+    /*
+     * Se permite personalizar el nombre
+     * sin perder el escudo seleccionado.
+     */
+
+    setFormulario((anterior) => ({
+      ...anterior,
+
+      nombreRival,
+    }));
 
     limpiarErrores(
       "nombreRival",
     );
-  };
+  }
 
-  const cambiarMunicipio = (
-    municipio: string,
-  ) => {
-    setFormulario(
-      (formularioActual) => ({
-        ...formularioActual,
+  // ====================================================
+  // VALIDAR FORMULARIO
+  // ====================================================
 
-        municipio,
-        pabellon: "",
-
-        campo:
-          municipio,
-      }),
-    );
-
-    limpiarErrores(
-      "municipio",
-      "campo",
-    );
-  };
-
-  const cambiarPabellon = (
-    pabellon: string,
-  ) => {
-    setFormulario(
-      (formularioActual) => ({
-        ...formularioActual,
-
-        pabellon,
-        municipio: "",
-
-        campo:
-          pabellon,
-      }),
-    );
-
-    limpiarErrores(
-      "pabellon",
-      "campo",
-    );
-  };
-
-  const cambiarLugarGeneral = (
-    campo: string,
-  ) => {
-    setFormulario(
-      (formularioActual) => ({
-        ...formularioActual,
-
-        campo,
-        municipio: "",
-        pabellon: "",
-      }),
-    );
-
-    limpiarErrores(
-      "campo",
-    );
-  };
-
-  const validar = (): boolean => {
+  function validar(): boolean {
     const nuevosErrores:
       Record<string, string> = {};
 
@@ -395,9 +662,18 @@ export default function FormularioPartidoManual({
         "Debes seleccionar un equipo del club.";
     }
 
+    if (!formulario.nombreEquipo.trim()) {
+      nuevosErrores.nombreEquipo =
+        "Debes indicar el nombre del equipo.";
+    }
+
+    if (!formulario.nombreRival.trim()) {
+      nuevosErrores.nombreRival =
+        "Debes indicar el equipo rival.";
+    }
+
     if (
-      formulario.estado ===
-        "partido" &&
+      fechaObligatoria &&
       !formulario.fecha
     ) {
       nuevosErrores.fecha =
@@ -405,59 +681,103 @@ export default function FormularioPartidoManual({
     }
 
     if (
-      formulario.estado ===
-        "partido" &&
-      !formulario.nombreRival.trim()
+      formulario.fecha &&
+      !esFechaValida(formulario.fecha)
     ) {
-      nuevosErrores.nombreRival =
-        "Debes indicar el rival.";
+      nuevosErrores.fecha =
+        "La fecha indicada no es válida.";
     }
 
     if (
-      formulario.nombreRival
-        .trim().length > 200
+      formulario.hora &&
+      !esHoraValida(formulario.hora)
     ) {
-      nuevosErrores.nombreRival =
-        "El nombre del rival no puede superar los 200 caracteres.";
+      nuevosErrores.hora =
+        "La hora indicada no es válida.";
     }
 
-    if (
-      formulario.municipio
-        .trim().length > 100
-    ) {
-      nuevosErrores.municipio =
-        "El municipio no puede superar los 100 caracteres.";
-    }
+    const camposTexto: {
+      campo: keyof EstadoFormulario;
 
-    if (
-      formulario.pabellon
-        .trim().length > 200
-    ) {
-      nuevosErrores.pabellon =
-        "El pabellón no puede superar los 200 caracteres.";
-    }
+      maximo: number;
+    }[] = [
+      {
+        campo: "nombreEquipo",
+        maximo: 200,
+      },
+      {
+        campo: "nombreRival",
+        maximo: 200,
+      },
+      {
+        campo: "categoria",
+        maximo: 200,
+      },
+      {
+        campo: "competicion",
+        maximo: 200,
+      },
+      {
+        campo: "nivel",
+        maximo: 200,
+      },
+      {
+        campo: "grupo",
+        maximo: 200,
+      },
+      {
+        campo: "jornada",
+        maximo: 200,
+      },
+      {
+        campo: "campo",
+        maximo: 200,
+      },
+      {
+        campo: "localidad",
+        maximo: 200,
+      },
+      {
+        campo: "direccion",
+        maximo: 300,
+      },
+      {
+        campo: "codigoPostal",
+        maximo: 20,
+      },
+      {
+        campo: "equipacion",
+        maximo: 50,
+      },
+    ];
 
-    if (
-      formulario.campo
-        .trim().length > 200
-    ) {
-      nuevosErrores.campo =
-        "El lugar no puede superar los 200 caracteres.";
+    for (const campo of camposTexto) {
+      const valor =
+        formulario[campo.campo];
+
+      if (
+        typeof valor === "string" &&
+        valor.trim().length > campo.maximo
+      ) {
+        nuevosErrores[campo.campo] =
+          `El campo no puede superar los ${campo.maximo} caracteres.`;
+      }
     }
 
     setErrores(nuevosErrores);
 
     return (
-      Object.keys(
-        nuevosErrores,
-      ).length === 0
+      Object.keys(nuevosErrores).length === 0
     );
-  };
+  }
 
-  const guardarPartido = (
-    evento:
-      FormEvent<HTMLFormElement>,
-  ) => {
+  // ====================================================
+  // GUARDAR PARTIDO
+  // ====================================================
+
+  function guardarPartido(
+    evento: FormEvent<HTMLFormElement>,
+  ) {
     evento.preventDefault();
 
     if (
@@ -467,402 +787,286 @@ export default function FormularioPartidoManual({
       return;
     }
 
-    const esDescanso =
-      formulario.estado ===
-      "descansa";
+    const datosOriginales: DatosOriginalesPartidoPublicacion = {
+      nombreEquipo:
+        formulario.nombreEquipo.trim(),
 
-    const municipio =
-      !esDescanso &&
-      formulario.local === false
-        ? formulario.municipio.trim() ||
-          null
-        : null;
+      nombreRival:
+        formulario.nombreRival.trim(),
 
-    const pabellon =
-      !esDescanso &&
-      formulario.local === true
-        ? formulario.pabellon.trim() ||
-          null
-        : null;
+      categoria:
+        textoNullable(
+          formulario.categoria,
+        ),
 
-    const campo =
-      esDescanso
-        ? ""
-        : formulario.local === true
-          ? pabellon ?? ""
-          : formulario.local === false
-            ? municipio ?? ""
-            : formulario.campo.trim();
+      competicion:
+        textoNullable(
+          formulario.competicion,
+        ),
 
-    const partido:
-      PartidoPublicacion = {
-        id:
-          `manual-${crypto.randomUUID()}`,
+      nivel:
+        textoNullable(
+          formulario.nivel,
+        ),
 
-        partidoFbibId: null,
-        origen: "manual",
+      grupo:
+        textoNullable(
+          formulario.grupo,
+        ),
 
-        orden,
-        visible: true,
+      jornada:
+        textoNullable(
+          formulario.jornada,
+        ),
 
-        equipoId:
-          formulario.equipoId,
+      fecha:
+        textoNullable(
+          formulario.fecha,
+        ),
 
-        equipoFbibId:
-          formulario.equipoFbibId,
+      hora:
+        textoNullable(
+          formulario.hora,
+        ),
 
-        imagenEquipo:
-          formulario.imagenEquipo,
+      equipacion:
+        textoNullable(
+          formulario.equipacion,
+        ),
 
-        nombreEquipo:
-          formulario.nombreEquipo.trim(),
+      campo:
+        formulario.campo.trim(),
 
-        fecha:
-          esDescanso
-            ? null
-            : formulario.fecha ||
-              null,
+      pabellon:
+        textoNullable(
+          formulario.campo,
+        ),
 
-        hora:
-          esDescanso
-            ? null
-            : formulario.hora ||
-              null,
+      municipio:
+        textoNullable(
+          formulario.localidad,
+        ),
 
-        rivalFbibId:
-          esDescanso
-            ? null
-            : formulario.rivalFbibId,
+      localidad:
+        textoNullable(
+          formulario.localidad,
+        ),
 
-        nombreRival:
-          esDescanso
-            ? ""
-            : formulario.nombreRival.trim(),
+      direccion:
+        textoNullable(
+          formulario.direccion,
+        ),
 
-        logoRival:
-          esDescanso
-            ? null
-            : formulario.logoRival,
+      codigoPostal:
+        textoNullable(
+          formulario.codigoPostal,
+        ),
 
-        campo,
-        municipio,
-        pabellon,
+      local:
+        formulario.local,
+    };
 
-        local:
-          esDescanso
-            ? null
-            : formulario.local,
+    const partido: PartidoPublicacion = {
+      ...datosOriginales,
 
-        estado:
-          formulario.estado,
-      };
+      id:
+        `manual-${crypto.randomUUID()}`,
+
+      orden,
+
+      visible: true,
+
+      origen: "manual",
+
+      estado:
+        formulario.estado,
+
+      partidoFbibId: null,
+
+      idPartidoFbib: null,
+
+      idRegistro: null,
+
+      equipoId:
+        formulario.equipoId,
+
+      equipoFbibId:
+        formulario.equipoFbibId,
+
+      rivalFbibId:
+        formulario.rivalFbibId,
+
+      imagenEquipo:
+        escudoClub,
+
+      logoRival:
+        formulario.logoRival,
+
+      escudoEquipoLocal:
+        escudoLocal,
+
+      escudoEquipoVisitante:
+        escudoVisitante,
+
+      datosOriginales,
+
+      camposModificados: [],
+
+      mostrarMarcaEstado:
+        formulario.estado !== "partido" &&
+        formulario.mostrarMarcaEstado,
+
+      ultimaModificacion: null,
+    };
 
     alAnadir(partido);
-  };
+  }
 
-  const esDescanso =
-    formulario.estado ===
-    "descansa";
+  // ====================================================
+  // INTERFAZ
+  // ====================================================
 
   return (
-    <form
-      onSubmit={guardarPartido}
-      className="overflow-hidden rounded-2xl border border-primary/30 bg-surface-container-lowest shadow-sm"
-      noValidate
-    >
-      <div className="border-b border-outline-variant/60 bg-primary-fixed/30 px-4 py-4 sm:px-5">
-        <h3 className="font-bold text-on-surface">
-          Añadir manualmente
-        </h3>
+    <div className="min-w-0">
 
-        <p className="mt-1 text-xs leading-5 text-on-surface-variant">
-          Añade un partido, un descanso o
-          un encuentro aplazado que no
-          aparezca correctamente en la
-          FBIB.
-        </p>
-      </div>
+      <form
+        onSubmit={guardarPartido}
+        noValidate
+        className="space-y-4"
+      >
 
-      <div className="grid gap-5 p-4 sm:p-5">
-        <fieldset
-          disabled={deshabilitado}
-        >
-          <legend className="text-sm font-semibold text-on-surface">
-            Tipo de fila
-          </legend>
+        {/* =============================================
+            CABECERA
+        ============================================= */}
 
-          <div className="mt-2 grid gap-2 sm:grid-cols-3">
-            {(
-              [
-                {
-                  id: "partido",
-                  nombre: "Partido",
-                },
-                {
-                  id: "descansa",
-                  nombre: "Descansa",
-                },
-                {
-                  id: "aplazado",
-                  nombre: "Aplazado",
-                },
-              ] as const
-            ).map((opcion) => {
-              const seleccionado =
-                formulario.estado ===
-                opcion.id;
+        <header className="flex items-start justify-between gap-3 border-b border-outline-variant/50 pb-4">
 
-              return (
-                <label
-                  key={opcion.id}
-                  className={`cursor-pointer rounded-xl border px-3 py-3 text-center text-sm font-bold transition-colors ${
-                    seleccionado
-                      ? "border-primary bg-primary-fixed/60 text-on-primary-fixed"
-                      : "border-outline-variant bg-surface-container-low text-on-surface-variant hover:border-primary/60"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="estado-partido-manual"
-                    value={opcion.id}
-                    checked={
-                      seleccionado
-                    }
-                    onChange={() =>
-                      cambiarEstado(
-                        opcion.id,
-                      )
-                    }
-                    disabled={
-                      deshabilitado
-                    }
-                    className="sr-only"
-                  />
+          <div>
+            <h3 className="text-lg font-bold text-on-surface">
+              Añadir partido manualmente
+            </h3>
 
-                  {opcion.nombre}
-                </label>
-              );
-            })}
+            <p className="mt-1 text-xs leading-5 text-on-surface-variant">
+              Añade un encuentro que no esté incluido
+              en la importación automática. El partido
+              solo se guardará en este proyecto.
+            </p>
           </div>
-        </fieldset>
 
-        <SelectorEquipoClubPublicacion
-          equipoId={
-            formulario.equipoId
-          }
-          alCambiar={
-            seleccionarEquipoClub
-          }
-          deshabilitado={
-            deshabilitado
-          }
-          error={
-            errores.equipoId
-          }
-        />
+          <button
+            type="button"
+            disabled={deshabilitado}
+            onClick={alCancelar}
+            aria-label="Cerrar formulario"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-on-surface-variant transition hover:bg-surface-container-high disabled:opacity-40"
+          >
+            <Icono nombre="cerrar" />
+          </button>
+        </header>
 
-        {!esDescanso && (
-          <>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="flex flex-col gap-1.5">
-                <span className="text-sm font-semibold text-on-surface">
-                  Fecha
-                </span>
+        {/* =============================================
+            EQUIPO DEL CLUB
+        ============================================= */}
 
-                <input
-                  type="date"
-                  value={
-                    formulario.fecha
-                  }
-                  onChange={(evento) =>
-                    actualizarCampo(
-                      "fecha",
-                      evento.target.value,
-                    )
-                  }
-                  disabled={
-                    deshabilitado
-                  }
-                  className={`h-11 rounded-xl border bg-surface-container-lowest px-3 text-sm text-on-surface outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                    errores.fecha
-                      ? "border-error focus:border-error focus:ring-2 focus:ring-error/20"
-                      : "border-outline-variant focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  }`}
-                />
+        <SeccionFormulario
+          titulo="Equipo del club"
+          descripcion="Selecciona el equipo que disputará el encuentro."
+        >
+          <div className="space-y-3">
 
-                {errores.fecha && (
-                  <span className="text-xs font-medium text-error">
-                    {errores.fecha}
-                  </span>
-                )}
-              </label>
+            <SelectorEquipoClubPublicacion
+              equipoId={
+                formulario.equipoId
+              }
+              alCambiar={
+                seleccionarEquipoClub
+              }
+              deshabilitado={
+                deshabilitado
+              }
+              error={
+                errores.equipoId
+              }
+            />
 
-              <label className="flex flex-col gap-1.5">
-                <span className="text-sm font-semibold text-on-surface">
-                  Hora
-                </span>
-
-                <input
-                  type="time"
-                  value={
-                    formulario.hora
-                  }
-                  onChange={(evento) =>
-                    actualizarCampo(
-                      "hora",
-                      evento.target.value,
-                    )
-                  }
-                  disabled={
-                    deshabilitado
-                  }
-                  className="h-11 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60"
-                />
-              </label>
-            </div>
-
-            <fieldset
-              disabled={deshabilitado}
+            <CampoFormulario
+              nombre="Nombre del equipo en la imagen"
+              obligatorio
+              error={
+                errores.nombreEquipo
+              }
             >
-              <legend className="text-sm font-semibold text-on-surface">
-                Condición
-              </legend>
-
-              <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                {(
-                  [
-                    {
-                      valor: true,
-                      nombre: "En casa",
-                    },
-                    {
-                      valor: false,
-                      nombre: "Fuera",
-                    },
-                    {
-                      valor: null,
-                      nombre:
-                        "Sin definir",
-                    },
-                  ] as const
-                ).map(
-                  (
-                    opcion,
-                    indice,
-                  ) => {
-                    const seleccionado =
-                      formulario.local ===
-                      opcion.valor;
-
-                    return (
-                      <label
-                        key={indice}
-                        className={`cursor-pointer rounded-xl border px-3 py-3 text-center text-sm font-bold transition-colors ${
-                          seleccionado
-                            ? "border-secondary bg-secondary-fixed/50 text-on-secondary-fixed"
-                            : "border-outline-variant bg-surface-container-low text-on-surface-variant hover:border-secondary/60"
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="condicion-partido-manual"
-                          checked={
-                            seleccionado
-                          }
-                          onChange={() =>
-                            cambiarCondicion(
-                              opcion.valor,
-                            )
-                          }
-                          disabled={
-                            deshabilitado
-                          }
-                          className="sr-only"
-                        />
-
-                        {opcion.nombre}
-                      </label>
-                    );
-                  },
-                )}
-              </div>
-            </fieldset>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-semibold text-on-surface">
-                Nombre del rival
-              </span>
-
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  type="text"
-                  value={
-                    formulario.nombreRival
-                  }
-                  onChange={(evento) =>
-                    cambiarNombreRival(
-                      evento.target.value,
-                    )
-                  }
-                  disabled={
-                    deshabilitado
-                  }
-                  maxLength={200}
-                  placeholder="Nombre del equipo rival"
-                  className={`h-11 min-w-0 flex-1 rounded-xl border bg-surface-container-lowest px-3 text-sm text-on-surface outline-none transition-colors placeholder:text-outline disabled:cursor-not-allowed disabled:opacity-60 ${
-                    errores.nombreRival
-                      ? "border-error focus:border-error focus:ring-2 focus:ring-error/20"
-                      : "border-outline-variant focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  }`}
-                />
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setBuscadorAbierto(
-                      true,
-                    )
-                  }
-                  disabled={
-                    deshabilitado
-                  }
-                  className="min-h-11 rounded-xl border border-secondary px-4 py-2 text-sm font-bold text-secondary transition-colors hover:bg-secondary hover:text-on-secondary disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Buscar en FBIB
-                </button>
-              </div>
-
-              {errores.nombreRival && (
-                <span className="text-xs font-medium text-error">
-                  {
-                    errores.nombreRival
-                  }
-                </span>
-              )}
-
-              <span className="text-xs leading-5 text-on-surface-variant">
-                El nombre se utiliza para
-                identificar y buscar al
-                rival. En la imagen solo
-                aparecerá su escudo.
-              </span>
-            </label>
-
-            {buscadorAbierto && (
-              <BuscadorRivalFbib
-                alSeleccionar={
-                  seleccionarRival
+              <input
+                type="text"
+                value={
+                  formulario.nombreEquipo
                 }
-                alCerrar={() =>
-                  setBuscadorAbierto(
-                    false,
-                  )
-                }
-                deshabilitado={
+                disabled={
                   deshabilitado
                 }
+                maxLength={200}
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "nombreEquipo",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+                placeholder="Nombre del equipo"
               />
-            )}
+            </CampoFormulario>
+          </div>
+        </SeccionFormulario>
+
+        {/* =============================================
+            EQUIPO RIVAL
+        ============================================= */}
+
+        <SeccionFormulario
+          titulo="Equipo rival"
+          descripcion="Selecciona un equipo de la federación o introduce sus datos manualmente."
+        >
+          <div className="space-y-3">
+
+            <button
+              type="button"
+              disabled={deshabilitado}
+              onClick={() =>
+                setBuscadorAbierto(true)
+              }
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary-container/40 px-3 text-sm font-semibold text-primary transition hover:bg-primary-container disabled:opacity-40"
+            >
+              <Icono nombre="buscar" />
+
+              Buscar rival en FBIB
+            </button>
+
+            <CampoFormulario
+              nombre="Nombre del rival"
+              obligatorio
+              error={
+                errores.nombreRival
+              }
+            >
+              <input
+                type="text"
+                value={
+                  formulario.nombreRival
+                }
+                disabled={
+                  deshabilitado
+                }
+                maxLength={200}
+                onChange={(evento) =>
+                  cambiarNombreRival(
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+                placeholder="Nombre del equipo rival"
+              />
+            </CampoFormulario>
 
             <SelectorLogoRival
               logoActual={
@@ -874,6 +1078,7 @@ export default function FormularioPartidoManual({
               alCambiar={(logo) =>
                 actualizarCampo(
                   "logoRival",
+
                   logo,
                 )
               }
@@ -882,154 +1087,682 @@ export default function FormularioPartidoManual({
               }
             />
 
-            {formulario.local ===
-              true && (
-              <label className="flex flex-col gap-1.5">
-                <span className="text-sm font-semibold text-on-surface">
-                  Pabellón en Andratx
-                </span>
+            {formulario.rivalFbibId && (
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
 
-                <input
-                  type="text"
-                  value={
-                    formulario.pabellon
-                  }
-                  onChange={(evento) =>
-                    cambiarPabellon(
-                      evento.target.value,
-                    )
-                  }
-                  disabled={
-                    deshabilitado
-                  }
-                  maxLength={200}
-                  placeholder="Ej. Palau d'Esports d'Andratx"
-                  className={`h-11 rounded-xl border bg-surface-container-lowest px-3 text-sm text-on-surface outline-none transition-colors placeholder:text-outline disabled:cursor-not-allowed disabled:opacity-60 ${
-                    errores.pabellon
-                      ? "border-error focus:border-error focus:ring-2 focus:ring-error/20"
-                      : "border-outline-variant focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  }`}
-                />
+                <Icono nombre="check" />
 
-                {errores.pabellon && (
-                  <span className="text-xs font-medium text-error">
-                    {
-                      errores.pabellon
-                    }
+                Rival seleccionado de FBIB
+              </div>
+            )}
+          </div>
+        </SeccionFormulario>
+
+        {/* =============================================
+            LOCAL O VISITANTE
+        ============================================= */}
+
+        <SeccionFormulario
+          titulo="Local o visitante"
+          descripcion="Indica la posición del equipo del club en el encuentro."
+        >
+          <div className="grid grid-cols-2 gap-2">
+
+            <button
+              type="button"
+              disabled={deshabilitado}
+              aria-pressed={
+                formulario.local
+              }
+              onClick={() =>
+                actualizarCampo(
+                  "local",
+
+                  true,
+                )
+              }
+              className={`min-h-12 rounded-xl border px-3 text-sm font-bold transition ${
+                formulario.local
+                  ? "border-primary bg-primary-container text-on-primary-container"
+                  : "border-outline-variant bg-surface-container-low text-on-surface-variant"
+              }`}
+            >
+              Local
+            </button>
+
+            <button
+              type="button"
+              disabled={deshabilitado}
+              aria-pressed={
+                !formulario.local
+              }
+              onClick={() =>
+                actualizarCampo(
+                  "local",
+
+                  false,
+                )
+              }
+              className={`min-h-12 rounded-xl border px-3 text-sm font-bold transition ${
+                !formulario.local
+                  ? "border-primary bg-primary-container text-on-primary-container"
+                  : "border-outline-variant bg-surface-container-low text-on-surface-variant"
+              }`}
+            >
+              Visitante
+            </button>
+          </div>
+
+          {/* PREVISUALIZACIÓN DEL ENFRENTAMIENTO */}
+
+          <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 rounded-xl bg-surface-container-low p-4">
+
+            <div className="flex min-w-0 flex-col items-center gap-2 text-center">
+
+              <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-surface-container-lowest p-1.5">
+
+                {escudoLocal ? (
+                  <img
+                    src={escudoLocal}
+                    alt=""
+                    className="h-full w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-xl font-bold text-on-surface-variant">
+                    ?
                   </span>
                 )}
+              </div>
 
-                <span className="text-xs text-on-surface-variant">
-                  En los partidos de casa
-                  se mostrará el nombre del
-                  pabellón.
-                </span>
-              </label>
-            )}
+              <p className="break-words text-xs font-bold text-on-surface">
+                {nombreLocal ||
+                  "Equipo local"}
+              </p>
 
-            {formulario.local ===
-              false && (
-              <label className="flex flex-col gap-1.5">
-                <span className="text-sm font-semibold text-on-surface">
-                  Municipio
-                </span>
+              <span className="text-[10px] font-medium uppercase tracking-wide text-on-surface-variant">
+                Local
+              </span>
+            </div>
 
-                <input
-                  type="text"
-                  value={
-                    formulario.municipio
-                  }
-                  onChange={(evento) =>
-                    cambiarMunicipio(
-                      evento.target.value,
-                    )
-                  }
-                  disabled={
-                    deshabilitado
-                  }
-                  maxLength={100}
-                  placeholder="Ej. Alcúdia"
-                  className={`h-11 rounded-xl border bg-surface-container-lowest px-3 text-sm text-on-surface outline-none transition-colors placeholder:text-outline disabled:cursor-not-allowed disabled:opacity-60 ${
-                    errores.municipio
-                      ? "border-error focus:border-error focus:ring-2 focus:ring-error/20"
-                      : "border-outline-variant focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  }`}
-                />
+            <span className="text-sm font-black italic text-on-surface-variant">
+              VS
+            </span>
 
-                {errores.municipio && (
-                  <span className="text-xs font-medium text-error">
-                    {
-                      errores.municipio
-                    }
+            <div className="flex min-w-0 flex-col items-center gap-2 text-center">
+
+              <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-surface-container-lowest p-1.5">
+
+                {escudoVisitante ? (
+                  <img
+                    src={escudoVisitante}
+                    alt=""
+                    className="h-full w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-xl font-bold text-on-surface-variant">
+                    ?
                   </span>
                 )}
+              </div>
 
-                <span className="text-xs text-on-surface-variant">
-                  En los partidos fuera
-                  solamente se mostrará el
-                  municipio.
-                </span>
-              </label>
-            )}
+              <p className="break-words text-xs font-bold text-on-surface">
+                {nombreVisitante ||
+                  "Equipo visitante"}
+              </p>
 
-            {formulario.local ===
-              null && (
-              <label className="flex flex-col gap-1.5">
-                <span className="text-sm font-semibold text-on-surface">
-                  Lugar
-                </span>
+              <span className="text-[10px] font-medium uppercase tracking-wide text-on-surface-variant">
+                Visitante
+              </span>
+            </div>
+          </div>
+        </SeccionFormulario>
 
-                <input
-                  type="text"
-                  value={
-                    formulario.campo
+        {/* =============================================
+            CATEGORÍA Y COMPETICIÓN
+        ============================================= */}
+
+        <SeccionFormulario
+          titulo="Categoría y competición"
+          descripcion="Información que aparecerá en el bloque amarillo de la publicación."
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+
+            <CampoFormulario
+              nombre="Categoría"
+              error={errores.categoria}
+            >
+              <input
+                type="text"
+                value={
+                  formulario.categoria
+                }
+                disabled={deshabilitado}
+                maxLength={200}
+                placeholder="Mini Femení A"
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "categoria",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+
+            <CampoFormulario
+              nombre="Nivel"
+              error={errores.nivel}
+            >
+              <input
+                type="text"
+                value={
+                  formulario.nivel
+                }
+                disabled={deshabilitado}
+                maxLength={200}
+                placeholder="Nivell A"
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "nivel",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+
+            <CampoFormulario
+              nombre="Competición"
+              error={errores.competicion}
+              clase="sm:col-span-2"
+            >
+              <input
+                type="text"
+                value={
+                  formulario.competicion
+                }
+                disabled={deshabilitado}
+                maxLength={200}
+                placeholder="Liga, amistoso, torneo..."
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "competicion",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+
+            <CampoFormulario
+              nombre="Grupo"
+              error={errores.grupo}
+            >
+              <input
+                type="text"
+                value={
+                  formulario.grupo
+                }
+                disabled={deshabilitado}
+                maxLength={200}
+                placeholder="Grupo A"
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "grupo",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+
+            <CampoFormulario
+              nombre="Jornada"
+              error={errores.jornada}
+            >
+              <input
+                type="text"
+                value={
+                  formulario.jornada
+                }
+                disabled={deshabilitado}
+                maxLength={200}
+                placeholder="Jornada 5"
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "jornada",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+          </div>
+        </SeccionFormulario>
+
+        {/* =============================================
+            FECHA Y HORA
+        ============================================= */}
+
+        <SeccionFormulario
+          titulo="Fecha y hora"
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+
+            <CampoFormulario
+              nombre="Fecha del partido"
+              obligatorio={
+                fechaObligatoria
+              }
+              error={errores.fecha}
+            >
+              <input
+                type="date"
+                value={
+                  formulario.fecha
+                }
+                disabled={deshabilitado}
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "fecha",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+
+            <CampoFormulario
+              nombre="Hora del partido"
+              error={errores.hora}
+            >
+              <input
+                type="time"
+                value={
+                  formulario.hora
+                }
+                disabled={deshabilitado}
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "hora",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+          </div>
+
+          {!fechaObligatoria && (
+            <p className="mt-3 text-[11px] leading-4 text-on-surface-variant">
+              Puedes dejar la fecha y la hora pendientes
+              cuando el partido esté cancelado o aplazado.
+            </p>
+          )}
+        </SeccionFormulario>
+
+        {/* =============================================
+            EQUIPACIÓN
+        ============================================= */}
+
+        <SeccionFormulario
+          titulo="Equipación"
+          descripcion="Indica la equipación que debe utilizar el equipo del club."
+        >
+          <div className="grid grid-cols-3 gap-2">
+
+            {[
+              {
+                valor: "J1",
+
+                nombre: "J1",
+              },
+              {
+                valor: "J2",
+
+                nombre: "J2",
+              },
+              {
+                valor: "",
+
+                nombre: "Sin indicar",
+              },
+            ].map((equipacion) => (
+              <button
+                key={
+                  equipacion.valor ||
+                  "ninguna"
+                }
+                type="button"
+                disabled={deshabilitado}
+                aria-pressed={
+                  formulario.equipacion ===
+                  equipacion.valor
+                }
+                onClick={() =>
+                  actualizarCampo(
+                    "equipacion",
+
+                    equipacion.valor,
+                  )
+                }
+                className={`flex min-h-12 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-bold transition ${
+                  formulario.equipacion === equipacion.valor
+                    ? "border-primary bg-primary-container text-on-primary-container"
+                    : "border-outline-variant bg-surface-container-low text-on-surface-variant"
+                }`}
+              >
+                {equipacion.valor && (
+                  <Icono nombre="camiseta" />
+                )}
+
+                {equipacion.nombre}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-3">
+
+            <CampoFormulario
+              nombre="Equipación personalizada"
+              error={errores.equipacion}
+            >
+              <input
+                type="text"
+                value={
+                  formulario.equipacion
+                }
+                disabled={deshabilitado}
+                maxLength={50}
+                placeholder="Otra equipación..."
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "equipacion",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+          </div>
+        </SeccionFormulario>
+
+        {/* =============================================
+            INSTALACIÓN
+        ============================================= */}
+
+        <SeccionFormulario
+          titulo="Instalación"
+          descripcion="Introduce la ubicación que aparecerá en la publicación."
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+
+            <CampoFormulario
+              nombre="Nombre de la instalación"
+              error={errores.campo}
+              clase="sm:col-span-2"
+            >
+              <input
+                type="text"
+                value={
+                  formulario.campo
+                }
+                disabled={deshabilitado}
+                maxLength={200}
+                placeholder="Palau Municipal d'Andratx"
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "campo",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+
+            <CampoFormulario
+              nombre="Dirección"
+              error={errores.direccion}
+              clase="sm:col-span-2"
+            >
+              <input
+                type="text"
+                value={
+                  formulario.direccion
+                }
+                disabled={deshabilitado}
+                maxLength={300}
+                placeholder="Calle y número"
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "direccion",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+
+            <CampoFormulario
+              nombre="Localidad"
+              error={errores.localidad}
+            >
+              <input
+                type="text"
+                value={
+                  formulario.localidad
+                }
+                disabled={deshabilitado}
+                maxLength={200}
+                placeholder="Andratx"
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "localidad",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+
+            <CampoFormulario
+              nombre="Código postal"
+              error={errores.codigoPostal}
+            >
+              <input
+                type="text"
+                value={
+                  formulario.codigoPostal
+                }
+                disabled={deshabilitado}
+                maxLength={20}
+                placeholder="07150"
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "codigoPostal",
+
+                    evento.target.value,
+                  )
+                }
+                className={CLASE_INPUT}
+              />
+            </CampoFormulario>
+          </div>
+        </SeccionFormulario>
+
+        {/* =============================================
+            ESTADO
+        ============================================= */}
+
+        <SeccionFormulario
+          titulo="Estado del partido"
+          descripcion="Selecciona si debe aparecer alguna marca especial en la imagen."
+        >
+          <div className="grid grid-cols-2 gap-2">
+
+            {ESTADOS_DISPONIBLES.map(
+              (estado) => (
+                <button
+                  key={estado.valor}
+                  type="button"
+                  disabled={deshabilitado}
+                  aria-pressed={
+                    formulario.estado ===
+                    estado.valor
                   }
-                  onChange={(evento) =>
-                    cambiarLugarGeneral(
-                      evento.target.value,
+                  onClick={() =>
+                    cambiarEstado(
+                      estado.valor,
                     )
                   }
-                  disabled={
-                    deshabilitado
-                  }
-                  maxLength={200}
-                  placeholder="Lugar del partido"
-                  className={`h-11 rounded-xl border bg-surface-container-lowest px-3 text-sm text-on-surface outline-none transition-colors placeholder:text-outline disabled:cursor-not-allowed disabled:opacity-60 ${
-                    errores.campo
-                      ? "border-error focus:border-error focus:ring-2 focus:ring-error/20"
-                      : "border-outline-variant focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  className={`flex min-h-12 items-center justify-between gap-2 rounded-xl border px-3 text-xs font-bold transition ${
+                    formulario.estado === estado.valor
+                      ? "border-primary bg-primary-container/50"
+                      : "border-outline-variant bg-surface-container-low"
                   }`}
-                />
-
-                {errores.campo && (
-                  <span className="text-xs font-medium text-error">
-                    {errores.campo}
+                >
+                  <span
+                    className={estado.color}
+                  >
+                    {estado.nombre}
                   </span>
-                )}
-              </label>
+
+                  {formulario.estado === estado.valor && (
+                    <Icono
+                      nombre="check"
+                      clase="h-4 w-4 text-primary"
+                    />
+                  )}
+                </button>
+              ),
             )}
-          </>
+          </div>
+
+          {formulario.estado !== "partido" && (
+            <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl bg-surface-container-low p-3">
+
+              <input
+                type="checkbox"
+                checked={
+                  formulario.mostrarMarcaEstado
+                }
+                disabled={deshabilitado}
+                onChange={(evento) =>
+                  actualizarCampo(
+                    "mostrarMarcaEstado",
+
+                    evento.target.checked,
+                  )
+                }
+                className="mt-0.5 h-4 w-4 accent-primary"
+              />
+
+              <span>
+
+                <span className="block text-xs font-bold text-on-surface">
+                  Mostrar sello de estado
+                </span>
+
+                <span className="mt-1 block text-[11px] leading-4 text-on-surface-variant">
+                  El partido aparecerá en la imagen
+                  con la marca correspondiente.
+                </span>
+              </span>
+            </label>
+          )}
+        </SeccionFormulario>
+
+        {/* =============================================
+            ERRORES
+        ============================================= */}
+
+        {Object.keys(errores).length > 0 && (
+          <div
+            role="alert"
+            className="rounded-xl border border-error/30 bg-error-container p-4 text-on-error-container"
+          >
+            <div className="flex items-start gap-2">
+
+              <Icono
+                nombre="alerta"
+                clase="mt-0.5 h-5 w-5 shrink-0"
+              />
+
+              <div>
+                <p className="text-sm font-bold">
+                  Revisa los datos del partido
+                </p>
+
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-xs">
+
+                  {Object.entries(errores).map(
+                    ([campo, mensaje]) => (
+                      <li key={campo}>
+                        {mensaje}
+                      </li>
+                    ),
+                  )}
+                </ul>
+              </div>
+            </div>
+          </div>
         )}
-      </div>
 
-      <div className="flex flex-col-reverse gap-3 border-t border-outline-variant/60 bg-surface-container-low px-4 py-4 sm:flex-row sm:justify-end sm:px-5">
-        <button
-          type="button"
-          onClick={alCancelar}
-          disabled={deshabilitado}
-          className="min-h-11 rounded-xl border border-outline-variant px-5 py-3 text-sm font-bold text-on-surface-variant transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Cancelar
-        </button>
+        {/* =============================================
+            ACCIONES
+        ============================================= */}
 
-        <button
-          type="submit"
-          disabled={deshabilitado}
-          className="min-h-11 rounded-xl bg-primary px-5 py-3 text-sm font-bold text-on-primary transition-colors hover:bg-on-primary-container disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Añadir a la publicación
-        </button>
-      </div>
-    </form>
+        <footer className="flex flex-col-reverse gap-2 border-t border-outline-variant/50 pt-4 sm:flex-row sm:justify-end">
+
+          <button
+            type="button"
+            disabled={deshabilitado}
+            onClick={alCancelar}
+            className="min-h-11 rounded-xl border border-outline-variant px-5 text-sm font-semibold text-on-surface-variant transition hover:border-primary hover:text-primary disabled:opacity-40"
+          >
+            Cancelar
+          </button>
+
+          <button
+            type="submit"
+            disabled={deshabilitado}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-bold text-on-primary transition hover:opacity-90 disabled:opacity-40"
+          >
+            <Icono nombre="mas" />
+
+            Añadir partido
+          </button>
+        </footer>
+      </form>
+
+      {/* ===============================================
+          BUSCADOR DE RIVALES
+      =============================================== */}
+
+      {buscadorAbierto && (
+        <BuscadorRivalFbib
+          alSeleccionar={
+            seleccionarRival
+          }
+          alCerrar={() =>
+            setBuscadorAbierto(false)
+          }
+          deshabilitado={
+            deshabilitado
+          }
+        />
+      )}
+    </div>
   );
 }
