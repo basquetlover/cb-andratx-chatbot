@@ -6,7 +6,14 @@ import {
   type ReactNode,
 } from "react";
 
+import TarjetaPromocionPublicacion, {
+  ALTO_MINIMO_PROMOCION,
+  ALTO_MAXIMO_PROMOCION,
+} from "./TarjetaPromocionPublicacion";
+
 import type {
+  ConfiguracionPromocionPublicacion,
+  DimensionesPublicacionPartidos,
   CampoModificadoPartido,
   IdiomaPublicacionPartidos,
   PartidoPublicacion,
@@ -21,6 +28,7 @@ interface Propiedades {
   idioma: IdiomaPublicacionPartidos;
   partidos: PartidoPublicacion[];
   fondo: string | null;
+  promocion?: ConfiguracionPromocionPublicacion | null;
 
   partidosPorImagen?: number;
   paginaActual?: number;
@@ -38,14 +46,19 @@ interface PropiedadesIcono {
 
 export const ANCHO_PUBLICACION = 1080;
 
-const ALTO_CABECERA = 274;
+export const ALTO_MINIMO_PUBLICACION = 1350;
+
+// La decoración conserva sus dimensiones originales. Solo reservamos
+// la altura del título y el escudo, más el margen de seguridad.
+const ALTO_CABECERA_DECORATIVA = 274;
+const ALTO_CABECERA = 188;
 const ALTO_PIE = 132;
 
 const ALTO_PARTIDO = 122;
 const SEPARACION_PARTIDOS = 10;
 
 const MARGEN_HORIZONTAL = 16;
-const MARGEN_SUPERIOR_PARTIDOS = 10;
+const MARGEN_SUPERIOR_PARTIDOS = 24;
 const MARGEN_INFERIOR_PARTIDOS = 24;
 
 const ALTO_CONTENIDO_VACIO = 180;
@@ -205,26 +218,48 @@ const TEXTOS = {
 // CALCULAR ALTURA DE LA PUBLICACIÓN
 // ======================================================
 
-export function calcularAlturaPublicacion(
+export function calcularDimensionesPublicacion(
   cantidadPartidos: number,
-): number {
+  promocion?: ConfiguracionPromocionPublicacion | null,
+): DimensionesPublicacionPartidos {
   const cantidad = Number.isFinite(cantidadPartidos)
     ? Math.max(0, Math.floor(cantidadPartidos))
     : 0;
 
-  const altoContenido =
-    cantidad > 0
-      ? cantidad * ALTO_PARTIDO +
-        (cantidad - 1) * SEPARACION_PARTIDOS
-      : ALTO_CONTENIDO_VACIO;
+  const altoPartidos = cantidad > 0
+    ? cantidad * ALTO_PARTIDO + (cantidad - 1) * SEPARACION_PARTIDOS
+    : ALTO_CONTENIDO_VACIO;
 
-  return (
-    ALTO_CABECERA +
-    MARGEN_SUPERIOR_PARTIDOS +
-    altoContenido +
-    MARGEN_INFERIOR_PARTIDOS +
-    ALTO_PIE
-  );
+  const altoCabecera = ALTO_CABECERA + MARGEN_SUPERIOR_PARTIDOS;
+  const altoBase = altoCabecera + altoPartidos + MARGEN_INFERIOR_PARTIDOS + ALTO_PIE;
+  const alto = Math.max(ALTO_MINIMO_PUBLICACION, altoBase);
+
+  // La separación entre la última tarjeta y la promoción también consume espacio.
+  const espacioDisponiblePromocion = Math.max(0, alto - altoBase - SEPARACION_PARTIDOS);
+  const admitePromocion = cantidad > 0 && espacioDisponiblePromocion >= ALTO_MINIMO_PROMOCION;
+  const mostrarPromocion = admitePromocion &&
+    (promocion?.modo === "auto" || promocion?.modo === "manual") &&
+    Boolean(promocion.seleccionada);
+
+  return {
+    ancho: ANCHO_PUBLICACION,
+    alto,
+    altoMinimo: ALTO_MINIMO_PUBLICACION,
+    altoCabecera,
+    altoPartidos,
+    altoPie: ALTO_PIE,
+    espacioDisponiblePromocion,
+    altoPromocion: mostrarPromocion
+      ? Math.min(ALTO_MAXIMO_PROMOCION, espacioDisponiblePromocion)
+      : 0,
+    admitePromocion,
+    mostrarPromocion,
+  };
+}
+
+// Mantener la firma existente para la previsualización y la descarga.
+export function calcularAlturaPublicacion(cantidadPartidos: number): number {
+  return calcularDimensionesPublicacion(cantidadPartidos).alto;
 }
 
 // ======================================================
@@ -884,7 +919,7 @@ function CabeceraPublicacion({ titulo, idioma }: { titulo: string; idioma: Idiom
   const personalizado = normalizarTexto(titulo).toUpperCase();
   const normal = !personalizado || ["PARTIDOS DE LA SEMANA", "PARTITS DE LA SETMANA"].includes(personalizado);
   return (
-    <header style={{ position: "relative", width: ANCHO_PUBLICACION, height: ALTO_CABECERA, overflow: "hidden", flexShrink: 0 }}>
+    <header style={{ position: "absolute", top: 0, left: 0, width: ANCHO_PUBLICACION, height: ALTO_CABECERA_DECORATIVA, overflow: "hidden", zIndex: 0, pointerEvents: "none" }}>
       <CapaImagen src={IMAGENES.cabecera} estilo={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center top", zIndex: 1 }} />
       <CapaImagen src={IMAGENES.escudoClub} alt="Club Bàsquet Andratx" estilo={{ position: "absolute", top: 18, left: 24, width: 156, height: 156, objectFit: "contain", zIndex: 4, filter: "drop-shadow(0 3px 6px rgba(0,0,0,.22))" }} />
       <div style={{ position: "absolute", top: 18, left: 260, width: 520, height: 160, zIndex: 5, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center", transform: "rotate(-2deg)", fontFamily: TIPOGRAFIAS.titular, fontStyle: "italic", fontWeight: 900, textTransform: "uppercase" }}>
@@ -1577,6 +1612,7 @@ const PaginaPublicacionPartidos =
         idioma,
         partidos,
         fondo,
+        promocion,
       },
       referencia,
     ) {
@@ -1593,10 +1629,12 @@ const PaginaPublicacionPartidos =
               segundo.orden,
           );
 
-      const altura =
-        calcularAlturaPublicacion(
-          partidosVisibles.length,
-        );
+      const dimensiones = calcularDimensionesPublicacion(
+        partidosVisibles.length,
+        promocion,
+      );
+      const altura = dimensiones.alto;
+      const promocionSeleccionada = promocion?.seleccionada ?? null;
 
       return (
         <div
@@ -1604,6 +1642,8 @@ const PaginaPublicacionPartidos =
           data-publicacion-partidos="true"
           data-ancho={ANCHO_PUBLICACION}
           data-altura={altura}
+          data-admite-promocion={dimensiones.admitePromocion}
+          data-mostrar-promocion={dimensiones.mostrarPromocion}
           data-total-partidos={
             partidosVisibles.length
           }
@@ -1689,8 +1729,10 @@ const PaginaPublicacionPartidos =
 
                 boxSizing: "border-box",
 
+                zIndex: 1,
+
                 paddingTop:
-                  MARGEN_SUPERIOR_PARTIDOS,
+                  dimensiones.altoCabecera,
 
                 paddingBottom:
                   MARGEN_INFERIOR_PARTIDOS,
@@ -1722,7 +1764,17 @@ const PaginaPublicacionPartidos =
                   idioma={idioma}
                 />
               )}
+              {dimensiones.mostrarPromocion && promocionSeleccionada && (
+                <TarjetaPromocionPublicacion
+                  promocion={promocionSeleccionada}
+                  idioma={idioma}
+                  altura={dimensiones.altoPromocion}
+                />
+              )}
             </main>
+
+            {/* Absorbe el espacio restante y mantiene el pie abajo. */}
+            <div aria-hidden="true" style={{ flex: "1 0 0px" }} />
 
             {/* PIE */}
 

@@ -1,3 +1,4 @@
+
 import { supabaseServidor } from "@servicios/supabase/servidor";
 
 import {
@@ -5,7 +6,13 @@ import {
   type FilaPublicacionPartidos,
 } from "./convertirFilaPublicacionPartidos";
 
-import { validarPublicacionPartidos } from "./validarPublicacionPartidos";
+import {
+  validarPublicacionPartidos,
+} from "./validarPublicacionPartidos";
+
+import {
+  prepararContenidoPublicacion,
+} from "./gestionarContenidoPublicacion";
 
 import type {
   ErrorCampoPublicacion,
@@ -13,9 +20,17 @@ import type {
   PublicacionPartidosPanel,
 } from "@tipos/PublicacionPartidosPanel";
 
+// ======================================================
+// TIPOS
+// ======================================================
+
 interface FilaTemporada {
   id: string;
 }
+
+// ======================================================
+// ERRORES
+// ======================================================
 
 export class ErrorCrearPublicacionPartidos
   extends Error {
@@ -37,6 +52,10 @@ export class ErrorCrearPublicacionPartidos
   }
 }
 
+// ======================================================
+// UTILIDADES
+// ======================================================
+
 function esObjeto(
   valor: unknown,
 ): valor is Record<string, unknown> {
@@ -55,6 +74,10 @@ function obtenerIdioma(
     : "es";
 }
 
+// ======================================================
+// PREPARAR DATOS DE CREACIÓN
+// ======================================================
+
 function prepararDatosCreacion(
   valor: unknown,
 ): Record<string, unknown> {
@@ -62,7 +85,8 @@ function prepararDatosCreacion(
     return {};
   }
 
-  const idioma = obtenerIdioma(valor);
+  const idioma =
+    obtenerIdioma(valor);
 
   return {
     ...valor,
@@ -85,13 +109,33 @@ function prepararDatosCreacion(
     partidos:
       valor.partidos ?? [],
 
+    /*
+     * Campo conservado por compatibilidad
+     * con las publicaciones anteriores.
+     *
+     * Actualmente solo se genera
+     * una única imagen.
+     */
+
     partidosPorImagen:
-      valor.partidosPorImagen ?? 9,
+      valor.partidosPorImagen ?? 20,
 
     estado:
       valor.estado ?? "borrador",
+
+    /*
+     * Si no se recibe configuración
+     * promocional, no la añadimos aquí.
+     *
+     * El conversor aplicará el modo
+     * automático predeterminado.
+     */
   };
 }
+
+// ======================================================
+// OBTENER TEMPORADA ACTIVA
+// ======================================================
 
 async function obtenerTemporadaActivaId():
   Promise<string | null> {
@@ -108,6 +152,7 @@ async function obtenerTemporadaActivaId():
   if (error) {
     throw new ErrorCrearPublicacionPartidos(
       `No se ha podido obtener la temporada activa: ${error.message}`,
+
       500,
     );
   }
@@ -118,24 +163,42 @@ async function obtenerTemporadaActivaId():
   return temporada?.id ?? null;
 }
 
+// ======================================================
+// CREAR PUBLICACIÓN
+// ======================================================
+
 export async function crearPublicacionPartidos(
   usuarioId: string,
+
   datosEntrada: unknown,
 ): Promise<PublicacionPartidosPanel> {
+  // ====================================================
+  // VALIDAR USUARIO
+  // ====================================================
+
   const usuarioIdLimpio =
     usuarioId.trim();
 
   if (!usuarioIdLimpio) {
     throw new ErrorCrearPublicacionPartidos(
       "No se ha podido identificar al usuario.",
+
       401,
     );
   }
+
+  // ====================================================
+  // PREPARAR DATOS
+  // ====================================================
 
   const datosPreparados =
     prepararDatosCreacion(
       datosEntrada,
     );
+
+  // ====================================================
+  // VALIDAR PUBLICACIÓN
+  // ====================================================
 
   const validacion =
     validarPublicacionPartidos(
@@ -148,18 +211,52 @@ export async function crearPublicacionPartidos(
   ) {
     throw new ErrorCrearPublicacionPartidos(
       "La configuración de la publicación contiene errores.",
+
       400,
+
       validacion.errores,
     );
   }
 
+  const datos =
+    validacion.datos;
+
+  // ====================================================
+  // OBTENER TEMPORADA
+  // ====================================================
+
   const temporadaId =
     await obtenerTemporadaActivaId();
 
-  const datos = validacion.datos;
+  // ====================================================
+  // PREPARAR CONTENIDO JSON
+  // ====================================================
+
+  /*
+   * Si se ha enviado una configuración
+   * promocional, utilizamos el nuevo
+   * formato versionado.
+   *
+   * En caso contrario, conservamos
+   * el listado de partidos tradicional.
+   */
+
+  const contenidoPublicacion =
+    datos.promocion !== undefined
+      ? prepararContenidoPublicacion(
+          datos.partidos,
+
+          datos.promocion,
+        )
+      : datos.partidos;
+
+  // ====================================================
+  // INSERTAR PUBLICACIÓN EN SUPABASE
+  // ====================================================
 
   const {
     data: publicacionCreada,
+
     error,
   } = await supabaseServidor
     .from("publicaciones_partidos")
@@ -188,8 +285,19 @@ export async function crearPublicacionPartidos(
       fondo:
         datos.fondo,
 
+      /*
+       * Campo JSON existente.
+       *
+       * Puede contener:
+       *
+       * - Un array de partidos.
+       *
+       * - Un objeto versionado con
+       *   partidos y promoción.
+       */
+
       partidos:
-        datos.partidos,
+        contenidoPublicacion,
 
       partidos_por_imagen:
         datos.partidosPorImagen,
@@ -223,14 +331,20 @@ export async function crearPublicacionPartidos(
     `)
     .single();
 
+  // ====================================================
+  // COMPROBAR ERRORES
+  // ====================================================
+
   if (error) {
     console.error(
-      "Error creando la publicación de partidos:",
+      "[PUBLICACIONES] Error creando la publicación de partidos:",
+
       error,
     );
 
     throw new ErrorCrearPublicacionPartidos(
       "No se ha podido crear la publicación.",
+
       500,
     );
   }
@@ -238,9 +352,24 @@ export async function crearPublicacionPartidos(
   if (!publicacionCreada) {
     throw new ErrorCrearPublicacionPartidos(
       "La publicación se ha creado, pero no se han podido recuperar sus datos.",
+
       500,
     );
   }
+
+  // ====================================================
+  // RECUPERAR PUBLICACIÓN CREADA
+  // ====================================================
+
+  /*
+   * El conversor reconoce los dos
+   * formatos de almacenamiento.
+   *
+   * El editor siempre recibirá los
+   * partidos como un array y la
+   * promoción como una propiedad
+   * independiente.
+   */
 
   return convertirFilaPublicacionPartidos(
     publicacionCreada as FilaPublicacionPartidos,

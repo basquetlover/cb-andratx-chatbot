@@ -1,4 +1,8 @@
 
+import {
+  validarConfiguracionPromocion,
+} from "./gestionarContenidoPublicacion";
+
 import type {
   ActualizarPublicacionPartidos,
   CampoModificadoPartido,
@@ -11,6 +15,10 @@ import type {
   PartidoPublicacion,
   PlantillaPublicacionPartidos,
 } from "@tipos/PublicacionPartidosPanel";
+
+// ======================================================
+// TIPOS
+// ======================================================
 
 interface ResultadoValidacion {
   valido: boolean;
@@ -167,7 +175,8 @@ function esFechaIsoValida(
 function normalizarFecha(
   valor: unknown,
 ): string | null {
-  const fecha = convertirTextoNullable(valor);
+  const fecha =
+    convertirTextoNullable(valor);
 
   return fecha && esFechaIsoValida(fecha)
     ? fecha
@@ -177,7 +186,8 @@ function normalizarFecha(
 function normalizarHora(
   valor: unknown,
 ): string | null {
-  const hora = convertirTextoNullable(valor);
+  const hora =
+    convertirTextoNullable(valor);
 
   if (!hora) {
     return null;
@@ -197,15 +207,21 @@ function normalizarHora(
 function normalizarFechaHora(
   valor: unknown,
 ): string | null {
-  const texto = convertirTextoNullable(valor);
+  const texto =
+    convertirTextoNullable(valor);
 
   if (!texto) {
     return null;
   }
 
-  const fecha = new Date(texto);
+  const fecha =
+    new Date(texto);
 
-  if (Number.isNaN(fecha.getTime())) {
+  if (
+    Number.isNaN(
+      fecha.getTime(),
+    )
+  ) {
     return null;
   }
 
@@ -228,7 +244,8 @@ function esUrlPermitida(
   }
 
   try {
-    const url = new URL(valor);
+    const url =
+      new URL(valor);
 
     return (
       url.protocol === "https:" ||
@@ -260,7 +277,10 @@ function validarLongitud(
   campo: string,
   errores: ErrorCampoPublicacion[],
 ): void {
-  if (valor && valor.length > maximo) {
+  if (
+    valor &&
+    valor.length > maximo
+  ) {
     agregarError(
       errores,
       campo,
@@ -274,9 +294,13 @@ function validarUrlOpcional(
   campo: string,
   errores: ErrorCampoPublicacion[],
 ): string | null {
-  const url = convertirTextoNullable(valor);
+  const url =
+    convertirTextoNullable(valor);
 
-  if (url && !esUrlPermitida(url)) {
+  if (
+    url &&
+    !esUrlPermitida(url)
+  ) {
     agregarError(
       errores,
       campo,
@@ -306,9 +330,11 @@ function normalizarDatosOriginales(
   }
 
   return {
-    fecha: normalizarFecha(valor.fecha),
+    fecha:
+      normalizarFecha(valor.fecha),
 
-    hora: normalizarHora(valor.hora),
+    hora:
+      normalizarHora(valor.hora),
 
     nombreEquipo:
       convertirTexto(valor.nombreEquipo),
@@ -368,14 +394,17 @@ function normalizarCamposModificados(
     return [];
   }
 
-  const campos = new Set<CampoModificadoPartido>();
+  const campos =
+    new Set<CampoModificadoPartido>();
 
   for (const elemento of valor) {
     const campo = convertirTexto(
       elemento,
     ) as CampoModificadoPartido;
 
-    if (CAMPOS_MODIFICABLES.has(campo)) {
+    if (
+      CAMPOS_MODIFICABLES.has(campo)
+    ) {
       campos.add(campo);
     }
   }
@@ -392,7 +421,8 @@ function validarPartido(
   indice: number,
   errores: ErrorCampoPublicacion[],
 ): PartidoPublicacion | null {
-  const ruta = `partidos.${indice}`;
+  const ruta =
+    `partidos.${indice}`;
 
   if (!esObjeto(valor)) {
     agregarError(
@@ -419,132 +449,213 @@ function validarPartido(
     valor.origen,
   ) as OrigenPartidoPublicacion;
 
-  const id = convertirTexto(valor.id);
+  const id =
+    convertirTexto(valor.id);
 
-  const orden = convertirEntero(
-    valor.orden,
-    indice + 1,
-  );
+  const orden =
+    convertirEntero(
+      valor.orden,
+      indice + 1,
+    );
 
-  const visible = convertirBooleano(
-    valor.visible,
-    true,
-  );
+  const visible =
+    convertirBooleano(
+      valor.visible,
+      true,
+    );
 
-  // Identificadores
+  // ====================================================
+  // IDENTIFICADORES
+  // ====================================================
 
   const partidoFbibId =
-    convertirTextoNullable(valor.partidoFbibId);
+    convertirTextoNullable(
+      valor.partidoFbibId,
+    );
 
   const idPartidoFbib =
-    convertirTextoNullable(valor.idPartidoFbib);
+    convertirTextoNullable(
+      valor.idPartidoFbib,
+    );
 
   const idRegistro =
-    convertirTextoNullable(valor.idRegistro);
+    convertirTextoNullable(
+      valor.idRegistro,
+    );
 
   const equipoId =
-    convertirTextoNullable(valor.equipoId);
+    convertirTextoNullable(
+      valor.equipoId,
+    );
 
   const equipoFbibId =
-    convertirTextoNullable(valor.equipoFbibId);
+    convertirTextoNullable(
+      valor.equipoFbibId,
+    );
 
   const rivalFbibId =
-    convertirTextoNullable(valor.rivalFbibId);
+    convertirTextoNullable(
+      valor.rivalFbibId,
+    );
 
-  // Equipos
+  // ====================================================
+  // EQUIPOS
+  // ====================================================
 
   const nombreEquipo =
-    convertirTexto(valor.nombreEquipo);
+    convertirTexto(
+      valor.nombreEquipo,
+    );
 
   const nombreRival =
-    convertirTexto(valor.nombreRival);
+    convertirTexto(
+      valor.nombreRival,
+    );
 
-  // Escudos
+  // ====================================================
+  // ESCUDOS
+  // ====================================================
 
-  const imagenEquipo = validarUrlOpcional(
-    valor.imagenEquipo,
-    `${ruta}.imagenEquipo`,
-    errores,
-  );
+  const imagenEquipo =
+    validarUrlOpcional(
+      valor.imagenEquipo,
 
-  const logoRival = validarUrlOpcional(
-    valor.logoRival,
-    `${ruta}.logoRival`,
-    errores,
-  );
+      `${ruta}.imagenEquipo`,
 
-  const escudoEquipoLocal = validarUrlOpcional(
-    valor.escudoEquipoLocal,
-    `${ruta}.escudoEquipoLocal`,
-    errores,
-  );
+      errores,
+    );
 
-  const escudoEquipoVisitante = validarUrlOpcional(
-    valor.escudoEquipoVisitante,
-    `${ruta}.escudoEquipoVisitante`,
-    errores,
-  );
+  const logoRival =
+    validarUrlOpcional(
+      valor.logoRival,
 
-  // Competición
+      `${ruta}.logoRival`,
+
+      errores,
+    );
+
+  const escudoEquipoLocal =
+    validarUrlOpcional(
+      valor.escudoEquipoLocal,
+
+      `${ruta}.escudoEquipoLocal`,
+
+      errores,
+    );
+
+  const escudoEquipoVisitante =
+    validarUrlOpcional(
+      valor.escudoEquipoVisitante,
+
+      `${ruta}.escudoEquipoVisitante`,
+
+      errores,
+    );
+
+  // ====================================================
+  // COMPETICIÓN
+  // ====================================================
 
   const categoria =
-    convertirTextoNullable(valor.categoria);
+    convertirTextoNullable(
+      valor.categoria,
+    );
 
   const competicion =
-    convertirTextoNullable(valor.competicion);
+    convertirTextoNullable(
+      valor.competicion,
+    );
 
   const nivel =
-    convertirTextoNullable(valor.nivel);
+    convertirTextoNullable(
+      valor.nivel,
+    );
 
   const grupo =
-    convertirTextoNullable(valor.grupo);
+    convertirTextoNullable(
+      valor.grupo,
+    );
 
   const jornada =
-    convertirTextoNullable(valor.jornada);
+    convertirTextoNullable(
+      valor.jornada,
+    );
 
-  // Fecha y hora
+  // ====================================================
+  // FECHA Y HORA
+  // ====================================================
 
   const fechaOriginal =
-    convertirTextoNullable(valor.fecha);
+    convertirTextoNullable(
+      valor.fecha,
+    );
 
   const fecha =
-    normalizarFecha(valor.fecha);
+    normalizarFecha(
+      valor.fecha,
+    );
 
   const horaOriginal =
-    convertirTextoNullable(valor.hora);
+    convertirTextoNullable(
+      valor.hora,
+    );
 
   const hora =
-    normalizarHora(valor.hora);
+    normalizarHora(
+      valor.hora,
+    );
 
-  // Equipación
+  // ====================================================
+  // EQUIPACIÓN
+  // ====================================================
 
   const equipacion =
-    convertirTextoNullable(valor.equipacion);
+    convertirTextoNullable(
+      valor.equipacion,
+    );
 
-  // Instalación
+  // ====================================================
+  // INSTALACIÓN
+  // ====================================================
 
   const campo =
-    convertirTexto(valor.campo);
+    convertirTexto(
+      valor.campo,
+    );
 
   const pabellon =
-    convertirTextoNullable(valor.pabellon);
+    convertirTextoNullable(
+      valor.pabellon,
+    );
 
   const municipio =
-    convertirTextoNullable(valor.municipio);
+    convertirTextoNullable(
+      valor.municipio,
+    );
 
   const direccion =
-    convertirTextoNullable(valor.direccion);
+    convertirTextoNullable(
+      valor.direccion,
+    );
 
   const localidad =
-    convertirTextoNullable(valor.localidad);
+    convertirTextoNullable(
+      valor.localidad,
+    );
 
   const codigoPostal =
-    convertirTextoNullable(valor.codigoPostal);
+    convertirTextoNullable(
+      valor.codigoPostal,
+    );
 
   const local =
-    convertirBooleanoNullable(valor.local);
+    convertirBooleanoNullable(
+      valor.local,
+    );
 
-  // Modificaciones
+  // ====================================================
+  // MODIFICACIONES
+  // ====================================================
 
   const datosOriginales =
     normalizarDatosOriginales(
@@ -559,6 +670,7 @@ function validarPartido(
   const mostrarMarcaEstado =
     convertirBooleano(
       valor.mostrarMarcaEstado,
+
       estado !== "partido",
     );
 
@@ -579,7 +691,9 @@ function validarPartido(
     );
   }
 
-  if (!ORIGENES_PARTIDO.has(origen)) {
+  if (
+    !ORIGENES_PARTIDO.has(origen)
+  ) {
     agregarError(
       errores,
       `${ruta}.origen`,
@@ -587,7 +701,9 @@ function validarPartido(
     );
   }
 
-  if (!ESTADOS_PARTIDO.has(estado)) {
+  if (
+    !ESTADOS_PARTIDO.has(estado)
+  ) {
     agregarError(
       errores,
       `${ruta}.estado`,
@@ -622,17 +738,27 @@ function validarPartido(
     );
   }
 
+  // ====================================================
+  // COMPROBAR FECHA Y HORA
+  // ====================================================
+
   const requiereFecha =
     estado === "partido" ||
     estado === "modificado";
 
-  if (requiereFecha && !fecha) {
+  if (
+    requiereFecha &&
+    !fecha
+  ) {
     agregarError(
       errores,
       `${ruta}.fecha`,
       "Debes indicar una fecha válida para el partido.",
     );
-  } else if (fechaOriginal && !fecha) {
+  } else if (
+    fechaOriginal &&
+    !fecha
+  ) {
     agregarError(
       errores,
       `${ruta}.fecha`,
@@ -640,7 +766,10 @@ function validarPartido(
     );
   }
 
-  if (horaOriginal && !hora) {
+  if (
+    horaOriginal &&
+    !hora
+  ) {
     agregarError(
       errores,
       `${ruta}.hora`,
@@ -648,7 +777,9 @@ function validarPartido(
     );
   }
 
-  // Longitud de identificadores.
+  // ====================================================
+  // LONGITUD DE IDENTIFICADORES
+  // ====================================================
 
   const identificadores = {
     id,
@@ -672,7 +803,9 @@ function validarPartido(
     );
   }
 
-  // Longitud de textos.
+  // ====================================================
+  // LONGITUD DE TEXTOS
+  // ====================================================
 
   const textos = {
     nombreEquipo,
@@ -721,12 +854,18 @@ function validarPartido(
     errores,
   );
 
+  // ====================================================
+  // LONGITUD DE DATOS ORIGINALES
+  // ====================================================
+
   if (datosOriginales) {
     for (
       const [clave, contenido]
       of Object.entries(datosOriginales)
     ) {
-      if (typeof contenido === "string") {
+      if (
+        typeof contenido === "string"
+      ) {
         validarLongitud(
           contenido,
           300,
@@ -737,15 +876,19 @@ function validarPartido(
     }
   }
 
-  // Devolver todos los campos que deben conservarse
-  // dentro del JSON de la publicación.
+  // ====================================================
+  // RESULTADO DEL PARTIDO
+  // ====================================================
 
   return {
     id,
+
     orden,
+
     visible,
 
     origen,
+
     estado,
 
     partidoFbibId:
@@ -798,6 +941,7 @@ function validarPartido(
     camposModificados,
 
     mostrarMarcaEstado,
+
     ultimaModificacion,
   };
 }
@@ -809,15 +953,19 @@ function validarPartido(
 export function validarPublicacionPartidos(
   valor: unknown,
 ): ResultadoValidacion {
-  const errores: ErrorCampoPublicacion[] = [];
+  const errores:
+    ErrorCampoPublicacion[] = [];
 
   if (!esObjeto(valor)) {
     return {
       valido: false,
+
       datos: null,
+
       errores: [
         {
           campo: "datos",
+
           mensaje:
             "Los datos de la publicación no tienen un formato válido.",
         },
@@ -825,24 +973,38 @@ export function validarPublicacionPartidos(
     };
   }
 
+  // ====================================================
+  // DATOS GENERALES
+  // ====================================================
+
   const nombre =
-    convertirTexto(valor.nombre);
+    convertirTexto(
+      valor.nombre,
+    );
 
   const titulo =
-    convertirTexto(valor.titulo);
+    convertirTexto(
+      valor.titulo,
+    );
 
   const idioma = convertirTexto(
     valor.idioma,
   ) as IdiomaPublicacionPartidos;
 
   const fechaInicio =
-    convertirTexto(valor.fechaInicio);
+    convertirTexto(
+      valor.fechaInicio,
+    );
 
   const fechaFin =
-    convertirTexto(valor.fechaFin);
+    convertirTexto(
+      valor.fechaFin,
+    );
 
   const plantilla = (
-    convertirTexto(valor.plantilla) ||
+    convertirTexto(
+      valor.plantilla,
+    ) ||
     "partidos-semana"
   ) as PlantillaPublicacionPartidos;
 
@@ -855,14 +1017,48 @@ export function validarPublicacionPartidos(
       valor.temporadaId,
     );
 
-  const fondo = validarUrlOpcional(
-    valor.fondo,
-    "fondo",
-    errores,
-  );
+  const fondo =
+    validarUrlOpcional(
+      valor.fondo,
+      "fondo",
+      errores,
+    );
 
   // ====================================================
-  // DATOS GENERALES
+  // VALIDAR CONFIGURACIÓN PROMOCIONAL
+  // ====================================================
+
+  /*
+   * La promoción es independiente
+   * del listado de partidos.
+   *
+   * Si no se recibe la propiedad,
+   * la mantenemos como ausente para
+   * permitir que el servicio de guardado
+   * conserve la selección anterior.
+   *
+   * En publicaciones nuevas se aplicará
+   * la configuración predeterminada.
+   */
+
+  const validacionPromocion =
+    valor.promocion !== undefined
+      ? validarConfiguracionPromocion(
+          valor.promocion,
+        )
+      : null;
+
+  if (
+    validacionPromocion &&
+    !validacionPromocion.valido
+  ) {
+    errores.push(
+      ...validacionPromocion.errores,
+    );
+  }
+
+  // ====================================================
+  // VALIDAR DATOS GENERALES
   // ====================================================
 
   if (!nombre) {
@@ -902,7 +1098,9 @@ export function validarPublicacionPartidos(
     errores,
   );
 
-  if (!IDIOMAS_PERMITIDOS.has(idioma)) {
+  if (
+    !IDIOMAS_PERMITIDOS.has(idioma)
+  ) {
     agregarError(
       errores,
       "idioma",
@@ -910,7 +1108,9 @@ export function validarPublicacionPartidos(
     );
   }
 
-  if (!esFechaIsoValida(fechaInicio)) {
+  if (
+    !esFechaIsoValida(fechaInicio)
+  ) {
     agregarError(
       errores,
       "fechaInicio",
@@ -918,7 +1118,9 @@ export function validarPublicacionPartidos(
     );
   }
 
-  if (!esFechaIsoValida(fechaFin)) {
+  if (
+    !esFechaIsoValida(fechaFin)
+  ) {
     agregarError(
       errores,
       "fechaFin",
@@ -938,7 +1140,11 @@ export function validarPublicacionPartidos(
     );
   }
 
-  if (!PLANTILLAS_PERMITIDAS.has(plantilla)) {
+  if (
+    !PLANTILLAS_PERMITIDAS.has(
+      plantilla,
+    )
+  ) {
     agregarError(
       errores,
       "plantilla",
@@ -946,7 +1152,11 @@ export function validarPublicacionPartidos(
     );
   }
 
-  if (!ESTADOS_PUBLICACION.has(estado)) {
+  if (
+    !ESTADOS_PUBLICACION.has(
+      estado,
+    )
+  ) {
     agregarError(
       errores,
       "estado",
@@ -958,7 +1168,9 @@ export function validarPublicacionPartidos(
   // VALIDAR LISTADO DE PARTIDOS
   // ====================================================
 
-  if (!Array.isArray(valor.partidos)) {
+  if (
+    !Array.isArray(valor.partidos)
+  ) {
     agregarError(
       errores,
       "partidos",
@@ -982,84 +1194,111 @@ export function validarPublicacionPartidos(
     );
   }
 
-  const partidos = partidosEntrada.flatMap(
+  const partidos =
+    partidosEntrada.flatMap(
+      (partido, indice) => {
+        const validado =
+          validarPartido(
+            partido,
+            indice,
+            errores,
+          );
+
+        return validado
+          ? [validado]
+          : [];
+      },
+    );
+
+  // ====================================================
+  // COMPROBAR PARTIDOS DUPLICADOS
+  // ====================================================
+
+  const ids =
+    new Set<string>();
+
+  const idsFbib =
+    new Set<string>();
+
+  const idsRegistrosCba =
+    new Set<string>();
+
+  partidos.forEach(
     (partido, indice) => {
-      const validado = validarPartido(
-        partido,
-        indice,
-        errores,
-      );
+      // ----------------------------------------------
+      // IDENTIFICADOR DE LA PUBLICACIÓN
+      // ----------------------------------------------
 
-      return validado
-        ? [validado]
-        : [];
-    },
-  );
-
-  // Comprobar identificadores duplicados.
-
-  const ids = new Set<string>();
-
-  const idsFbib = new Set<string>();
-
-  const idsRegistrosCba = new Set<string>();
-
-  partidos.forEach((partido, indice) => {
-    if (ids.has(partido.id)) {
-      agregarError(
-        errores,
-        `partidos.${indice}.id`,
-        "El partido está duplicado.",
-      );
-    }
-
-    ids.add(partido.id);
-
-    const idFbib =
-      partido.idPartidoFbib ??
-      partido.partidoFbibId;
-
-    if (idFbib) {
-      if (idsFbib.has(idFbib)) {
-        agregarError(
-          errores,
-          `partidos.${indice}.partidoFbibId`,
-          "Este partido de FBIB ya está incluido.",
-        );
-      }
-
-      idsFbib.add(idFbib);
-    }
-
-    if (
-      partido.origen === "cba" &&
-      partido.idRegistro
-    ) {
       if (
-        idsRegistrosCba.has(
-          partido.idRegistro,
-        )
+        ids.has(partido.id)
       ) {
         agregarError(
           errores,
-          `partidos.${indice}.idRegistro`,
-          "Este partido del club ya está incluido.",
+          `partidos.${indice}.id`,
+          "El partido está duplicado.",
         );
       }
 
-      idsRegistrosCba.add(
-        partido.idRegistro,
-      );
-    }
-  });
+      ids.add(partido.id);
+
+      // ----------------------------------------------
+      // IDENTIFICADOR FBIB
+      // ----------------------------------------------
+
+      const idFbib =
+        partido.idPartidoFbib ??
+        partido.partidoFbibId;
+
+      if (idFbib) {
+        if (
+          idsFbib.has(idFbib)
+        ) {
+          agregarError(
+            errores,
+            `partidos.${indice}.partidoFbibId`,
+            "Este partido de FBIB ya está incluido.",
+          );
+        }
+
+        idsFbib.add(idFbib);
+      }
+
+      // ----------------------------------------------
+      // IDENTIFICADOR INTERNO DEL CLUB
+      // ----------------------------------------------
+
+      if (
+        partido.origen === "cba" &&
+        partido.idRegistro
+      ) {
+        if (
+          idsRegistrosCba.has(
+            partido.idRegistro,
+          )
+        ) {
+          agregarError(
+            errores,
+            `partidos.${indice}.idRegistro`,
+            "Este partido del club ya está incluido.",
+          );
+        }
+
+        idsRegistrosCba.add(
+          partido.idRegistro,
+        );
+      }
+    },
+  );
 
   // ====================================================
   // VALIDACIÓN SEGÚN EL ESTADO
   // ====================================================
 
-  const partidosVisibles = partidos.filter(
-    (partido) => partido.visible,
-  );
+  const partidosVisibles =
+    partidos.filter(
+      (partido) =>
+        partido.visible,
+    );
 
   if (
     estado === "finalizada" &&
@@ -1072,10 +1311,24 @@ export function validarPublicacionPartidos(
     );
   }
 
+  /*
+   * No obligamos a mostrar una promoción
+   * para poder finalizar una publicación.
+   *
+   * La publicidad puede estar desactivada
+   * o no disponer de espacio suficiente.
+   */
+
+  // ====================================================
+  // COMPROBAR ERRORES
+  // ====================================================
+
   if (errores.length > 0) {
     return {
       valido: false,
+
       datos: null,
+
       errores,
     };
   }
@@ -1084,15 +1337,65 @@ export function validarPublicacionPartidos(
   // NORMALIZAR ORDEN FINAL
   // ====================================================
 
-  const partidosOrdenados = [...partidos]
+  const partidosOrdenados = [
+    ...partidos,
+  ]
     .sort(
       (primero, segundo) =>
-        primero.orden - segundo.orden,
+        primero.orden -
+        segundo.orden,
     )
-    .map((partido, indice) => ({
-      ...partido,
-      orden: indice + 1,
-    }));
+    .map(
+      (partido, indice) => ({
+        ...partido,
+
+        orden:
+          indice + 1,
+      }),
+    );
+
+  // ====================================================
+  // PREPARAR DATOS VALIDADOS
+  // ====================================================
+
+  const datos: ActualizarPublicacionPartidos = {
+    temporadaId,
+
+    nombre,
+    titulo,
+    idioma,
+
+    fechaInicio,
+    fechaFin,
+
+    plantilla,
+
+    fondo,
+
+    partidos:
+      partidosOrdenados,
+
+    partidosPorImagen:
+      PARTIDOS_POR_IMAGEN_COMPATIBILIDAD,
+
+    estado,
+
+    /*
+     * Solo incorporamos la promoción si
+     * el cliente ha enviado esta propiedad.
+     *
+     * Así distinguimos entre una petición
+     * antigua y un cambio explícito de
+     * configuración promocional.
+     */
+
+    ...(validacionPromocion
+      ? {
+          promocion:
+            validacionPromocion.promocion,
+        }
+      : {}),
+  };
 
   // ====================================================
   // RESULTADO
@@ -1101,26 +1404,7 @@ export function validarPublicacionPartidos(
   return {
     valido: true,
 
-    datos: {
-      temporadaId,
-
-      nombre,
-      titulo,
-      idioma,
-
-      fechaInicio,
-      fechaFin,
-
-      plantilla,
-      fondo,
-
-      partidos: partidosOrdenados,
-
-      partidosPorImagen:
-        PARTIDOS_POR_IMAGEN_COMPATIBILIDAD,
-
-      estado,
-    },
+    datos,
 
     errores: [],
   };

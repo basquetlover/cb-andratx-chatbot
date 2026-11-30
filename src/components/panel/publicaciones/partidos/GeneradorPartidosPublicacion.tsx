@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import EditorPartidosPublicacion from "./editor/EditorPartidosPublicacion";
 import PrevisualizacionPublicacionPartidos from "./preview/PrevisualizacionPublicacionPartidos";
+import { calcularDimensionesPublicacion } from "./preview/PaginaPublicacionPartidos";
+import { CONFIGURACION_PROMOCION_PREDETERMINADA } from "@tipos/PublicacionPartidosPanel";
 import type {
+  ConfiguracionPromocionPublicacion,
+  PromocionPublicacion,
+  PromocionesDisponiblesPublicacion,
+  RespuestaPromocionesPublicacion,
   CampoModificadoPartido,
   DatosOriginalesPartidoPublicacion,
   EstadoPublicacionPartidos,
@@ -210,6 +216,97 @@ export default function GeneradorPartidosPublicacion({ publicacionInicial = null
   return <EditorProyecto key={publicacionInicial.id} publicacionInicial={publicacionInicial} />;
 }
 
+const ETIQUETAS_PROMOCION = {
+  evento: "Eventos del club",
+  entrevista: "Entrevistas",
+  redes: "Redes sociales",
+  web: "Página web",
+} as const;
+
+function elegirPromocion(datos: PromocionesDisponiblesPublicacion, excluir?: string): PromocionPublicacion | null {
+  const grupos: PromocionPublicacion[][] = datos.eventos.length
+    ? [datos.eventos]
+    : [datos.entrevistas, datos.redes, datos.web];
+  const disponibles = grupos.filter(g => g.length > 0);
+  const alternativas = disponibles.map(g => g.filter(p => p.id !== excluir)).filter(g => g.length > 0);
+  const candidatos = alternativas.length ? alternativas : disponibles;
+  const grupo = candidatos[Math.floor(Math.random() * candidatos.length)] ?? [];
+  return grupo[Math.floor(Math.random() * grupo.length)] ?? null;
+}
+
+function SelectorPromocion({ configuracion, datos, cargando, error, admite, deshabilitado, alCambiar, alRecargar }: {
+  configuracion: ConfiguracionPromocionPublicacion;
+  datos: PromocionesDisponiblesPublicacion | null;
+  cargando: boolean;
+  error: string | null;
+  admite: boolean;
+  deshabilitado: boolean;
+  alCambiar: (valor: ConfiguracionPromocionPublicacion) => void;
+  alRecargar: () => void;
+}) {
+  const seleccion = configuracion.seleccionada;
+  const grupos = datos ? [datos.eventos, datos.entrevistas, datos.redes, datos.web] : [];
+  const opciones: PromocionPublicacion[] = grupos.flat();
+  const guardadaNoDisponible = seleccion && !opciones.some(p => p.id === seleccion.id);
+  function aplicar(p: PromocionPublicacion | null, modo: "auto" | "manual") {
+    if (modo === "manual" && !p) return;
+    alCambiar({ modo, seleccionada: p, fechaSeleccion: p ? new Date().toISOString() : null });
+  }
+  return <section className={PANEL_CLASE}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-base font-bold">Contenido promocional</h2>
+      <span className="text-xs font-semibold text-on-surface-variant">{admite ? "Espacio disponible" : "Sin espacio suficiente"}</span>
+    </div>
+    {!admite && <p className="mt-2 text-sm text-on-surface-variant">La promoción no aparece en la imagen actual. La selección se conserva si reduces el número de partidos visibles.</p>}
+    <label className="mt-3 block space-y-1">
+      <span className="text-xs font-semibold">Modo de selección</span>
+      <select className={INPUT} value={configuracion.modo} disabled={deshabilitado} onChange={e => {
+        const modo = e.target.value;
+        if (modo === "ninguno") alCambiar({ modo, seleccionada: null, fechaSeleccion: null });
+        else if (modo === "auto") aplicar(datos ? elegirPromocion(datos) : null, "auto");
+        else if (modo === "manual") aplicar(seleccion ?? opciones[0] ?? null, "manual");
+      }}>
+        <option value="auto">Automática</option>
+        <option value="manual" disabled={!seleccion && !opciones.length}>Manual</option>
+        <option value="ninguno">Sin publicidad</option>
+      </select>
+    </label>
+    {configuracion.modo !== "ninguno" && <>
+      <label className="mt-3 block space-y-1">
+        <span className="text-xs font-semibold">Contenido seleccionado</span>
+        <select className={INPUT} value={seleccion?.id ?? ""} disabled={deshabilitado || !opciones.length} onChange={e => {
+          const elegida = opciones.find(p => p.id === e.target.value);
+          if (elegida) aplicar(elegida, "manual");
+        }}>
+          <option value="" disabled>Seleccionar contenido</option>
+          {guardadaNoDisponible && <option value={seleccion.id}>{seleccion.titulo} (guardada)</option>}
+          {grupos.map(grupo => grupo.length > 0 && <optgroup key={grupo[0].tipo} label={ETIQUETAS_PROMOCION[grupo[0].tipo]}>
+            {grupo.map(p => <option key={p.id} value={p.id}>{p.titulo}</option>)}
+          </optgroup>)}
+        </select>
+      </label>
+      {seleccion && <div className="mt-3 rounded-xl bg-surface-container-low p-3">
+        <p className="text-xs font-semibold text-primary">{ETIQUETAS_PROMOCION[seleccion.tipo]}</p>
+        <p className="mt-1 text-sm font-bold">{seleccion.titulo}</p>
+        {seleccion.subtitulo && <p className="text-xs text-on-surface-variant">{seleccion.subtitulo}</p>}
+      </div>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className={BOTON} disabled={deshabilitado || !datos || !opciones.length} onClick={() => {
+          if (!datos) return;
+          if (configuracion.modo === "manual" && seleccion) {
+            const alternativas = opciones.filter(p => p.tipo === seleccion.tipo && p.id !== seleccion.id);
+            if (alternativas.length) aplicar(alternativas[Math.floor(Math.random() * alternativas.length)], "manual");
+            else aplicar(elegirPromocion(datos, seleccion.id), "auto");
+          } else aplicar(elegirPromocion(datos, seleccion?.id), "auto");
+        }}>Cambiar aleatoriamente</button>
+        <button type="button" className={BOTON} disabled={deshabilitado || cargando || !admite} onClick={alRecargar}>{cargando ? "Cargando..." : "Actualizar contenidos"}</button>
+      </div>
+    </>}
+    {error && <p role="alert" className="mt-2 text-xs text-error">{error}</p>}
+    {datos?.avisos?.map(aviso => <p key={aviso} className="mt-2 text-xs text-on-surface-variant">{aviso}</p>)}
+  </section>;
+}
+
 function EditorProyecto({ publicacionInicial }: { publicacionInicial: PublicacionPartidosPanel }) {
   const [proyecto, setProyecto] = useState(() => preparar(publicacionInicial));
   const [guardado, setGuardado] = useState(() => preparar(publicacionInicial, false));
@@ -224,6 +321,51 @@ function EditorProyecto({ publicacionInicial }: { publicacionInicial: Publicacio
   const deshabilitado = ocupado || archivada;
   const modificado = JSON.stringify(proyecto) !== JSON.stringify(guardado);
   const visibles = proyecto.partidos.filter(p => p.visible && p.estado !== "descansa");
+  const promocion = proyecto.promocion ?? CONFIGURACION_PROMOCION_PREDETERMINADA;
+  const dimensiones = calcularDimensionesPublicacion(visibles.length, promocion);
+  const [contenidos, setContenidos] = useState<{ idioma: IdiomaPublicacionPartidos; datos: PromocionesDisponiblesPublicacion } | null>(null);
+  const [cargandoPromociones, setCargandoPromociones] = useState(false);
+  const [errorPromociones, setErrorPromociones] = useState<string | null>(null);
+  const [recargaPromociones, setRecargaPromociones] = useState(0);
+  const datosPromociones = contenidos?.idioma === proyecto.idioma ? contenidos.datos : null;
+
+  // Consultar una vez por idioma, o cuando el usuario solicite actualizar.
+  useEffect(() => {
+    if (archivada || !dimensiones.admitePromocion) return;
+    const controlador = new AbortController();
+    const idioma = proyecto.idioma;
+    setCargandoPromociones(true);
+    setErrorPromociones(null);
+    void (async () => {
+      try {
+        const respuesta = await fetch(`${API}/promociones?${new URLSearchParams({ idioma })}`, {
+          credentials: "same-origin", cache: "no-store", signal: controlador.signal,
+        });
+        const contenido = await respuesta.json() as RespuestaPromocionesPublicacion;
+        if (!respuesta.ok || !contenido.ok || !contenido.data) throw new Error(contenido.error ?? "No se han podido cargar las promociones.");
+        if (!controlador.signal.aborted) setContenidos({ idioma, datos: contenido.data });
+      } catch (e) {
+        if (!controlador.signal.aborted) setErrorPromociones(e instanceof Error ? e.message : "No se han podido cargar las promociones.");
+      } finally {
+        if (!controlador.signal.aborted) setCargandoPromociones(false);
+      }
+    })();
+    return () => { controlador.abort(); setCargandoPromociones(false); };
+  }, [proyecto.idioma, archivada, dimensiones.admitePromocion, recargaPromociones]);
+
+  // Elegir solo cuando todavía no existe selección; nunca al volver a renderizar.
+  useEffect(() => {
+    if (deshabilitado || bloqueo.current || !dimensiones.admitePromocion || !datosPromociones || promocion.modo !== "auto" || promocion.seleccionada) return;
+    const elegida = elegirPromocion(datosPromociones);
+    if (!elegida) return;
+    const fechaSeleccion = new Date().toISOString();
+    setProyecto(p => {
+      const anterior = p.promocion ?? CONFIGURACION_PROMOCION_PREDETERMINADA;
+      if (p.idioma !== proyecto.idioma || anterior.modo !== "auto" || anterior.seleccionada) return p;
+      return { ...p, promocion: { modo: "auto", seleccionada: elegida, fechaSeleccion } };
+    });
+  }, [deshabilitado, dimensiones.admitePromocion, datosPromociones, promocion.modo, promocion.seleccionada, proyecto.idioma]);
+
 
   useEffect(() => {
     if (!modificado || archivada) return;
@@ -322,7 +464,9 @@ function EditorProyecto({ publicacionInicial }: { publicacionInicial: Publicacio
       <div className="min-w-0 space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">Partidos del proyecto</h2><button type="button" className={BOTON} disabled={deshabilitado} onClick={() => actualizarPartidos([...proyecto.partidos].sort((a,b) => `${a.fecha ?? "9999-12-31"}T${a.hora ?? "23:59"}`.localeCompare(`${b.fecha ?? "9999-12-31"}T${b.hora ?? "23:59"}`) || a.orden-b.orden))}>Ordenar por fecha</button></div>
         <EditorPartidosPublicacion fechaInicio={proyecto.fechaInicio} fechaFin={proyecto.fechaFin} partidos={proyecto.partidos} partidosPorImagen={20} alCambiar={actualizarPartidos} deshabilitado={deshabilitado} />
       </div>
-      <div className="min-w-0 xl:sticky xl:top-5"><PrevisualizacionPublicacionPartidos nombre={proyecto.nombre} titulo={proyecto.titulo} idioma={proyecto.idioma} partidos={visibles} fondo={proyecto.fondo} partidosPorImagen={20} deshabilitado={ocupado} /></div>
+      <div className="min-w-0 space-y-3 xl:sticky xl:top-5">
+        <SelectorPromocion configuracion={promocion} datos={datosPromociones} cargando={cargandoPromociones} error={errorPromociones} admite={dimensiones.admitePromocion} deshabilitado={deshabilitado} alCambiar={valor => actualizar("promocion", valor)} alRecargar={() => setRecargaPromociones(n => n + 1)} />
+        <PrevisualizacionPublicacionPartidos {...{ promocion }} nombre={proyecto.nombre} titulo={proyecto.titulo} idioma={proyecto.idioma} partidos={visibles} fondo={proyecto.fondo} partidosPorImagen={20} deshabilitado={ocupado} /></div>
     </div>
     <section className={PANEL_CLASE}><div className="flex flex-wrap items-center justify-between gap-3">
       <a className={BOTON} href={PANEL} onClick={e => { if (ocupado || (!archivada && modificado && !window.confirm("Tienes cambios sin guardar. ¿Quieres salir igualmente?"))) e.preventDefault(); }}>Volver al historial</a>

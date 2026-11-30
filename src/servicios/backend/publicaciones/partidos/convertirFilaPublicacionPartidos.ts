@@ -1,4 +1,8 @@
 
+import {
+  recuperarContenidoPublicacion,
+} from "./gestionarContenidoPublicacion";
+
 import type {
   CampoModificadoPartido,
   DatosOriginalesPartidoPublicacion,
@@ -32,7 +36,14 @@ export interface FilaPublicacionPartidos {
   plantilla: string | null;
   fondo: string | null;
 
+  /*
+   * Admite tanto el listado de partidos
+   * antiguo como el nuevo contenido JSON
+   * con configuración promocional.
+   */
+
   partidos: unknown;
+
   partidos_por_imagen: number | null;
 
   estado: string | null;
@@ -246,13 +257,15 @@ function convertirFechaHora(
 function formatearFechaCorta(
   valor: string,
 ): string {
-  const fecha = convertirFecha(valor);
+  const fecha =
+    convertirFecha(valor);
 
   if (!fecha) {
     return valor;
   }
 
-  const [, mes, dia] = fecha.split("-");
+  const [, mes, dia] =
+    fecha.split("-");
 
   return `${dia}/${mes}`;
 }
@@ -437,7 +450,9 @@ function convertirCamposModificados(
       elemento,
     ) as CampoModificadoPartido;
 
-    if (CAMPOS_MODIFICABLES.has(campo)) {
+    if (
+      CAMPOS_MODIFICABLES.has(campo)
+    ) {
       campos.add(campo);
     }
   }
@@ -477,7 +492,9 @@ function convertirPartido(
     return null;
   }
 
-  // Identificadores del partido.
+  // ====================================================
+  // IDENTIFICADORES
+  // ====================================================
 
   const partidoFbibId =
     origen === "cba"
@@ -498,14 +515,18 @@ function convertirPartido(
       valor.idRegistro,
     );
 
-  // Condición de local o visitante.
+  // ====================================================
+  // CONDICIÓN DE LOCAL O VISITANTE
+  // ====================================================
 
   const local =
     convertirBooleanoNullable(
       valor.local,
     );
 
-  // Escudos.
+  // ====================================================
+  // ESCUDOS
+  // ====================================================
 
   const imagenEquipo =
     convertirTextoNullable(
@@ -539,7 +560,9 @@ function convertirPartido(
           : null
     );
 
-  // Ubicación.
+  // ====================================================
+  // UBICACIÓN
+  // ====================================================
 
   const campo =
     convertirTexto(valor.campo);
@@ -563,7 +586,9 @@ function convertirPartido(
       valor.localidad,
     ) ?? municipio;
 
-  // Modificaciones anteriores.
+  // ====================================================
+  // MODIFICACIONES ANTERIORES
+  // ====================================================
 
   const datosOriginales =
     convertirDatosOriginales(
@@ -581,18 +606,24 @@ function convertirPartido(
       estado !== "partido",
     );
 
+  // ====================================================
+  // RESULTADO
+  // ====================================================
+
   return {
     id,
 
-    orden: convertirEntero(
-      valor.orden,
-      indice + 1,
-    ),
+    orden:
+      convertirEntero(
+        valor.orden,
+        indice + 1,
+      ),
 
-    visible: convertirBooleano(
-      valor.visible,
-      true,
-    ),
+    visible:
+      convertirBooleano(
+        valor.visible,
+        true,
+      ),
 
     origen,
     estado,
@@ -604,13 +635,19 @@ function convertirPartido(
     idRegistro,
 
     equipoId:
-      convertirTextoNullable(valor.equipoId),
+      convertirTextoNullable(
+        valor.equipoId,
+      ),
 
     equipoFbibId:
-      convertirTextoNullable(valor.equipoFbibId),
+      convertirTextoNullable(
+        valor.equipoFbibId,
+      ),
 
     rivalFbibId:
-      convertirTextoNullable(valor.rivalFbibId),
+      convertirTextoNullable(
+        valor.rivalFbibId,
+      ),
 
     // Equipos
 
@@ -621,7 +658,9 @@ function convertirPartido(
       ),
 
     nombreRival:
-      convertirTexto(valor.nombreRival),
+      convertirTexto(
+        valor.nombreRival,
+      ),
 
     // Escudos
 
@@ -634,32 +673,48 @@ function convertirPartido(
     // Competición
 
     categoria:
-      convertirTextoNullable(valor.categoria),
+      convertirTextoNullable(
+        valor.categoria,
+      ),
 
     competicion:
-      convertirTextoNullable(valor.competicion),
+      convertirTextoNullable(
+        valor.competicion,
+      ),
 
     nivel:
-      convertirTextoNullable(valor.nivel),
+      convertirTextoNullable(
+        valor.nivel,
+      ),
 
     grupo:
-      convertirTextoNullable(valor.grupo),
+      convertirTextoNullable(
+        valor.grupo,
+      ),
 
     jornada:
-      convertirTextoNullable(valor.jornada),
+      convertirTextoNullable(
+        valor.jornada,
+      ),
 
     // Fecha y hora
 
     fecha:
-      convertirFecha(valor.fecha),
+      convertirFecha(
+        valor.fecha,
+      ),
 
     hora:
-      convertirHora(valor.hora),
+      convertirHora(
+        valor.hora,
+      ),
 
     // Equipación
 
     equipacion:
-      convertirTextoNullable(valor.equipacion),
+      convertirTextoNullable(
+        valor.equipacion,
+      ),
 
     // Instalación
 
@@ -669,10 +724,14 @@ function convertirPartido(
     localidad,
 
     direccion:
-      convertirTextoNullable(valor.direccion),
+      convertirTextoNullable(
+        valor.direccion,
+      ),
 
     codigoPostal:
-      convertirTextoNullable(valor.codigoPostal),
+      convertirTextoNullable(
+        valor.codigoPostal,
+      ),
 
     local,
 
@@ -690,49 +749,105 @@ function convertirPartido(
 }
 
 // ======================================================
+// EXTRAER LISTADO DE PARTIDOS
+// ======================================================
+
+function extraerListadoPartidos(
+  valor: unknown,
+): unknown[] {
+  /*
+   * Formato antiguo:
+   * listado directo de partidos.
+   */
+
+  if (Array.isArray(valor)) {
+    return valor;
+  }
+
+  /*
+   * Nuevo formato:
+   * contenido versionado con partidos
+   * y configuración promocional.
+   */
+
+  if (
+    esObjeto(valor) &&
+    valor.version === 2 &&
+    Array.isArray(valor.partidos)
+  ) {
+    return valor.partidos;
+  }
+
+  if (
+    valor === null ||
+    valor === undefined
+  ) {
+    return [];
+  }
+
+  throw new Error(
+    "El listado de partidos almacenado no tiene un formato reconocido.",
+  );
+}
+
+// ======================================================
 // CONVERTIR EL LISTADO DE PARTIDOS
 // ======================================================
 
 export function convertirPartidosPublicacion(
   valor: unknown,
 ): PartidoPublicacion[] {
-  if (!Array.isArray(valor)) {
-    return [];
-  }
+  const listado =
+    extraerListadoPartidos(
+      valor,
+    );
 
   const idsEncontrados =
     new Set<string>();
 
   const partidos =
-    valor.flatMap((elemento, indice) => {
-      const partido =
-        convertirPartido(
-          elemento,
-          indice,
+    listado.flatMap(
+      (elemento, indice) => {
+        const partido =
+          convertirPartido(
+            elemento,
+            indice,
+          );
+
+        if (!partido) {
+          return [];
+        }
+
+        if (
+          idsEncontrados.has(
+            partido.id,
+          )
+        ) {
+          return [];
+        }
+
+        idsEncontrados.add(
+          partido.id,
         );
 
-      if (!partido) {
-        return [];
-      }
-
-      if (idsEncontrados.has(partido.id)) {
-        return [];
-      }
-
-      idsEncontrados.add(partido.id);
-
-      return [partido];
-    });
+        return [partido];
+      },
+    );
 
   return partidos
     .sort(
       (primero, segundo) =>
-        primero.orden - segundo.orden,
+        primero.orden -
+        segundo.orden,
     )
-    .map((partido, indice) => ({
-      ...partido,
-      orden: indice + 1,
-    }));
+    .map(
+      (partido, indice) => ({
+        ...partido,
+
+        orden:
+          indice + 1,
+      }),
+    );
 }
 
 // ======================================================
@@ -742,21 +857,53 @@ export function convertirPartidosPublicacion(
 export function convertirFilaPublicacionPartidos(
   fila: FilaPublicacionPartidos,
 ): PublicacionPartidosPanel {
-  const partidos =
-    convertirPartidosPublicacion(
-      fila.partidos,
+  // ====================================================
+  // RECUPERAR CONTENIDO GUARDADO
+  // ====================================================
+
+  /*
+   * El gestor de contenido reconoce
+   * automáticamente las dos versiones.
+   *
+   * Para publicaciones anteriores,
+   * devuelve una configuración
+   * promocional automática sin selección.
+   */
+
+  const contenido =
+    recuperarContenidoPublicacion(
+      fila.partidos ?? [],
     );
 
+  const partidos =
+    convertirPartidosPublicacion(
+      contenido.partidos,
+    );
+
+  const promocion =
+    contenido.promocion;
+
+  // ====================================================
+  // CONFIGURACIÓN GENERAL
+  // ====================================================
+
   const idioma =
-    convertirIdioma(fila.idioma);
+    convertirIdioma(
+      fila.idioma,
+    );
 
   const tituloPredeterminado =
     idioma === "ca"
       ? "PARTITS DE LA SETMANA"
       : "PARTIDOS DE LA SEMANA";
 
+  // ====================================================
+  // RESULTADO
+  // ====================================================
+
   return {
-    id: fila.id,
+    id:
+      fila.id,
 
     temporadaId:
       fila.temporada_id,
@@ -796,8 +943,19 @@ export function convertirFilaPublicacionPartidos(
 
     partidos,
 
-    // Campo antiguo conservado únicamente
-    // por compatibilidad con Supabase.
+    /*
+     * Nueva configuración promocional.
+     *
+     * La selección se recupera tal
+     * como quedó almacenada en el proyecto.
+     */
+
+    promocion,
+
+    /*
+     * Campo antiguo conservado únicamente
+     * por compatibilidad con Supabase.
+     */
 
     partidosPorImagen: 20,
 
@@ -832,9 +990,14 @@ export function convertirResumenPublicacionPartidos(
       fila,
     );
 
+  // ====================================================
+  // CONTADORES DE PARTIDOS
+  // ====================================================
+
   const partidosVisibles =
     publicacion.partidos.filter(
-      (partido) => partido.visible,
+      (partido) =>
+        partido.visible,
     );
 
   const totalPartidos =
@@ -860,11 +1023,38 @@ export function convertirResumenPublicacionPartidos(
 
   const totalOcultos =
     publicacion.partidos.filter(
-      (partido) => !partido.visible,
+      (partido) =>
+        !partido.visible,
     ).length;
 
+  // ====================================================
+  // INFORMACIÓN PROMOCIONAL
+  // ====================================================
+
+  /*
+   * El historial puede mostrar qué
+   * contenido promocional se ha
+   * seleccionado en cada proyecto.
+   *
+   * Esto no significa necesariamente
+   * que la promoción aparezca en la
+   * imagen, ya que dependerá del
+   * espacio disponible.
+   */
+
+  const promocionSeleccionada =
+    publicacion.promocion?.modo !== "ninguno"
+      ? publicacion.promocion?.seleccionada ??
+        null
+      : null;
+
+  // ====================================================
+  // RESULTADO
+  // ====================================================
+
   return {
-    id: publicacion.id,
+    id:
+      publicacion.id,
 
     nombre:
       publicacion.nombre,
@@ -894,11 +1084,24 @@ export function convertirResumenPublicacionPartidos(
 
     totalOcultos,
 
-    // Siempre se genera una única imagen,
-    // independientemente de los partidos.
+    /*
+     * Siempre se genera una única imagen,
+     * independientemente de los partidos
+     * y del contenido promocional.
+     */
 
     totalPaginas:
-      totalPartidos > 0 ? 1 : 0,
+      totalPartidos > 0
+        ? 1
+        : 0,
+
+    tipoPromocion:
+      promocionSeleccionada?.tipo ??
+      null,
+
+    tituloPromocion:
+      promocionSeleccionada?.titulo ??
+      null,
 
     creadoPor:
       publicacion.creadoPor,

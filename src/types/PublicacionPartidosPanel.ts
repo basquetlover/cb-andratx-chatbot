@@ -43,6 +43,285 @@ export type CampoModificadoPartido =
   | "local";
 
 // ======================================================
+// CONTENIDO PROMOCIONAL
+// ======================================================
+
+export type TipoPromocionPublicacion =
+  | "evento"
+  | "entrevista"
+  | "redes"
+  | "web";
+
+export type ModoPromocionPublicacion =
+  | "auto"
+  | "manual"
+  | "ninguno";
+
+export type TipoRedSocialPromocion =
+  | "instagram"
+  | "facebook"
+  | "youtube"
+  | "tiktok"
+  | "x";
+
+// ======================================================
+// REDES SOCIALES
+// ======================================================
+
+export interface RedSocialPromocionPublicacion {
+  tipo: TipoRedSocialPromocion;
+
+  nombre: string;
+
+  usuario: string | null;
+
+  url: string;
+
+  icono?: string | null;
+}
+
+// ======================================================
+// INFORMACIÓN DE UN EVENTO PROMOCIONADO
+// ======================================================
+
+export interface DatosEventoPromocionPublicacion {
+  eventoId: string;
+
+  fechaInicio: string;
+
+  fechaFin: string | null;
+
+  horaInicio: string | null;
+
+  horaFin: string | null;
+
+  todoElDia: boolean;
+
+  ubicacion: string | null;
+
+  direccion: string | null;
+
+  requiereInscripcion: boolean;
+
+  urlInscripcion: string | null;
+}
+
+// ======================================================
+// INFORMACIÓN DE UNA ENTREVISTA PROMOCIONADA
+// ======================================================
+
+export interface DatosEntrevistaPromocionPublicacion {
+  videoId: string;
+
+  fechaPublicacion: string | null;
+
+  miniaturaAlternativa: string | null;
+
+  urlVideo: string;
+}
+
+// ======================================================
+// INFORMACIÓN DE REDES SOCIALES
+// ======================================================
+
+export interface DatosRedesPromocionPublicacion {
+  redes: RedSocialPromocionPublicacion[];
+}
+
+// ======================================================
+// INFORMACIÓN DE LA WEB
+// ======================================================
+
+export interface DatosWebPromocionPublicacion {
+  seccionId: string | null;
+
+  funcionalidades: string[];
+}
+
+// ======================================================
+// DATOS BASE DE UNA PROMOCIÓN
+// ======================================================
+
+export interface DatosBasePromocionPublicacion {
+  id: string;
+
+  titulo: string;
+
+  subtitulo: string | null;
+
+  descripcion: string | null;
+
+  imagen: string | null;
+
+  url: string | null;
+
+  textoAccion: string | null;
+}
+
+// ======================================================
+// PROMOCIÓN DE EVENTO
+// ======================================================
+
+export interface EventoPromocionPublicacion
+  extends DatosBasePromocionPublicacion {
+  tipo: "evento";
+
+  datosEvento:
+    DatosEventoPromocionPublicacion;
+}
+
+// ======================================================
+// PROMOCIÓN DE ENTREVISTA
+// ======================================================
+
+export interface EntrevistaPromocionPublicacion
+  extends DatosBasePromocionPublicacion {
+  tipo: "entrevista";
+
+  datosEntrevista:
+    DatosEntrevistaPromocionPublicacion;
+}
+
+// ======================================================
+// PROMOCIÓN DE REDES SOCIALES
+// ======================================================
+
+export interface RedesPromocionPublicacion
+  extends DatosBasePromocionPublicacion {
+  tipo: "redes";
+
+  datosRedes:
+    DatosRedesPromocionPublicacion;
+}
+
+// ======================================================
+// PROMOCIÓN DE LA PÁGINA WEB
+// ======================================================
+
+export interface WebPromocionPublicacion
+  extends DatosBasePromocionPublicacion {
+  tipo: "web";
+
+  datosWeb:
+    DatosWebPromocionPublicacion;
+}
+
+// ======================================================
+// UNIÓN DE PROMOCIONES DISPONIBLES
+// ======================================================
+
+export type PromocionPublicacion =
+  | EventoPromocionPublicacion
+  | EntrevistaPromocionPublicacion
+  | RedesPromocionPublicacion
+  | WebPromocionPublicacion;
+
+// ======================================================
+// CONFIGURACIÓN PROMOCIONAL DEL PROYECTO
+// ======================================================
+
+export interface ConfiguracionPromocionPublicacion {
+  /*
+   * auto:
+   * Selección automática dando prioridad
+   * a los eventos disponibles.
+   *
+   * manual:
+   * Selección realizada por el usuario.
+   *
+   * ninguno:
+   * No mostrar contenido promocional.
+   */
+
+  modo: ModoPromocionPublicacion;
+
+  /*
+   * Contenido concreto seleccionado.
+   *
+   * Se conserva una copia de sus datos
+   * para poder recuperar posteriormente
+   * el diseño de la publicación.
+   */
+
+  seleccionada: PromocionPublicacion | null;
+
+  fechaSeleccion: string | null;
+}
+
+// ======================================================
+// CONFIGURACIÓN PREDETERMINADA
+// ======================================================
+
+export const CONFIGURACION_PROMOCION_PREDETERMINADA:
+  Readonly<ConfiguracionPromocionPublicacion> = {
+    modo: "auto",
+
+    seleccionada: null,
+
+    fechaSeleccion: null,
+  };
+
+// ======================================================
+// CONTENIDOS PROMOCIONALES DISPONIBLES
+// ======================================================
+
+export interface PromocionesDisponiblesPublicacion {
+  eventos: EventoPromocionPublicacion[];
+
+  entrevistas: EntrevistaPromocionPublicacion[];
+
+  redes: RedesPromocionPublicacion[];
+
+  web: WebPromocionPublicacion[];
+
+  total: number;
+
+  fechaConsulta: string;
+
+  avisos?: string[];
+}
+
+// ======================================================
+// RESPUESTA DE CONTENIDOS PROMOCIONALES
+// ======================================================
+
+export interface RespuestaPromocionesPublicacion {
+  ok: boolean;
+
+  data:
+    | PromocionesDisponiblesPublicacion
+    | null;
+
+  error: string | null;
+}
+
+// ======================================================
+// DIMENSIONES DEL DISEÑO
+// ======================================================
+
+export interface DimensionesPublicacionPartidos {
+  ancho: number;
+
+  alto: number;
+
+  altoMinimo: number;
+
+  altoCabecera: number;
+
+  altoPartidos: number;
+
+  altoPie: number;
+
+  espacioDisponiblePromocion: number;
+
+  altoPromocion: number;
+
+  admitePromocion: boolean;
+
+  mostrarPromocion: boolean;
+}
+
+// ======================================================
 // DATOS ORIGINALES DEL PARTIDO
 // ======================================================
 
@@ -204,6 +483,14 @@ export interface DatosPublicacionPartidos {
   partidosPorImagen: number;
 
   estado: EstadoPublicacionPartidos;
+
+  /*
+   * Configuración opcional para mantener
+   * la compatibilidad con publicaciones
+   * creadas antes de incorporar promociones.
+   */
+
+  promocion?: ConfiguracionPromocionPublicacion;
 }
 
 // ======================================================
@@ -260,6 +547,12 @@ export interface ResumenPublicacionPartidos {
 
   totalPaginas: number;
 
+  tipoPromocion?:
+    | TipoPromocionPublicacion
+    | null;
+
+  tituloPromocion?: string | null;
+
   creadoPor: string | null;
 
   actualizadoPor: string | null;
@@ -295,6 +588,8 @@ export interface CrearPublicacionPartidos {
   partidosPorImagen?: number;
 
   estado?: EstadoPublicacionPartidos;
+
+  promocion?: ConfiguracionPromocionPublicacion;
 }
 
 // ======================================================
@@ -323,6 +618,8 @@ export interface ActualizarPublicacionPartidos {
   partidosPorImagen: number;
 
   estado: EstadoPublicacionPartidos;
+
+  promocion?: ConfiguracionPromocionPublicacion;
 }
 
 // ======================================================
@@ -476,6 +773,8 @@ export interface ConfiguracionInicialPublicacion
   titulo: string;
 
   idioma: IdiomaPublicacionPartidos;
+
+  promocion?: ConfiguracionPromocionPublicacion;
 }
 
 // ======================================================
