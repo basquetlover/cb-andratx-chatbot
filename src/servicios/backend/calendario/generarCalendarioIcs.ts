@@ -27,13 +27,10 @@ const NOMBRE_CALENDARIO =
 const DURACION_PARTIDO_MINUTOS = 90;
 
 // Colores de los partidos.
-// Nombres CSS compatibles con RFC 7986.
 
 const COLOR_PARTIDO_LOCAL = "dodgerblue";
 
 const COLOR_PARTIDO_VISITANTE = "gold";
-
-const COLOR_PARTIDO_DESCONOCIDO = "gray";
 
 const CODIFICADOR = new TextEncoder();
 
@@ -419,15 +416,19 @@ function obtenerUbicacion(
 // ======================================================
 
 /**
- * Determina automáticamente el color del evento
- * utilizando la ubicación efectiva del partido.
+ * Asigna el color según la ubicación efectiva
+ * del partido, utilizando el mismo criterio
+ * que la descripción del evento.
  *
- * Se tienen en cuenta las correcciones realizadas
- * desde el panel del club.
+ * Casa: azul.
+ * Fuera: amarillo.
+ *
+ * Si no conocemos la ubicación, no enviamos
+ * ninguna propiedad de color.
  */
 function obtenerColorPartido(
   partido: PartidoCombinado,
-): string {
+): string | null {
   if (partido.esEnCasa === true) {
     return COLOR_PARTIDO_LOCAL;
   }
@@ -436,7 +437,7 @@ function obtenerColorPartido(
     return COLOR_PARTIDO_VISITANTE;
   }
 
-  return COLOR_PARTIDO_DESCONOCIDO;
+  return null;
 }
 
 // ======================================================
@@ -736,18 +737,14 @@ function generarEvento(
   // COLOR DEL EVENTO
   // --------------------------------------------------
 
-  /*
-   * Azul: partido en casa.
-   * Amarillo: partido fuera.
-   * Gris: ubicación sin determinar.
-   *
-   * Cada aplicación de calendario decide
-   * si admite esta propiedad.
-   */
+  // Solo se asigna un color si sabemos
+  // si el partido es en casa o fuera.
 
-  lineas.push(
-    `COLOR:${color}`,
-  );
+  if (color !== null) {
+    lineas.push(
+      `COLOR:${color}`,
+    );
+  }
 
   // --------------------------------------------------
   // ENLACE OFICIAL
