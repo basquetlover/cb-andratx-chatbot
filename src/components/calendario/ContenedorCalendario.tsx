@@ -1254,7 +1254,7 @@ export default function ContenedorCalendario() {
 
       {/* SUSCRIPCIÓN AL CALENDARIO */}
 
-      {/* <section
+       <section
         className="mb-4 overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-lowest shadow-sm"
         aria-labelledby="titulo-sincronizacion"
       >
@@ -1346,7 +1346,7 @@ export default function ContenedorCalendario() {
             </button>
           </div>
         )}
-      </section> */}
+      </section>
 
       {/* AVISO DE ACCESO EXCLUSIVO */}
 
