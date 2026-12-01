@@ -1,6 +1,5 @@
-import type {
-  APIRoute,
-} from "astro";
+
+import type { APIRoute } from "astro";
 
 import {
   obtenerDatosEsbFbib,
@@ -20,37 +19,67 @@ import {
 
 export const prerender = false;
 
+// ======================================================
+// TIPOS
+// ======================================================
+
 interface ImagenBase64 {
   contenido: string;
+
   tipo: string;
 }
+
+// ======================================================
+// CABECERAS
+// ======================================================
 
 const cabecerasJson = {
   "Cache-Control":
     "no-store, max-age=0",
+
   "Content-Type":
     "application/json; charset=utf-8",
+
   "X-Content-Type-Options":
     "nosniff",
 };
 
+const cabecerasImagen = {
+  "Cache-Control":
+    "private, max-age=86400",
+
+  "X-Content-Type-Options":
+    "nosniff",
+};
+
+// ======================================================
+// RESPUESTA DE ERROR
+// ======================================================
+
 function respuestaError(
   error: string,
+
   estado: number,
 ): Response {
   return Response.json(
     {
       ok: false,
+
       data: null,
+
       error,
     },
     {
       status: estado,
-      headers:
-        cabecerasJson,
+
+      headers: cabecerasJson,
     },
   );
 }
+
+// ======================================================
+// UTILIDADES
+// ======================================================
 
 function convertirTexto(
   valor: unknown,
@@ -59,6 +88,10 @@ function convertirTexto(
     ? valor.trim()
     : "";
 }
+
+// ======================================================
+// EXTRAER IMAGEN DE LA RESPUESTA FBIB
+// ======================================================
 
 function extraerValorImagen(
   valor: unknown,
@@ -72,9 +105,7 @@ function extraerValorImagen(
   if (Array.isArray(valor)) {
     for (const elemento of valor) {
       const resultado =
-        extraerValorImagen(
-          elemento,
-        );
+        extraerValorImagen(elemento);
 
       if (resultado) {
         return resultado;
@@ -92,10 +123,7 @@ function extraerValorImagen(
   }
 
   const objeto =
-    valor as Record<
-      string,
-      unknown
-    >;
+    valor as Record<string, unknown>;
 
   const propiedades = [
     "imagen",
@@ -107,9 +135,7 @@ function extraerValorImagen(
     "value",
   ];
 
-  for (
-    const propiedad of propiedades
-  ) {
+  for (const propiedad of propiedades) {
     const resultado =
       extraerValorImagen(
         objeto[propiedad],
@@ -123,6 +149,10 @@ function extraerValorImagen(
   return null;
 }
 
+// ======================================================
+// EXTRAER BASE64
+// ======================================================
+
 function extraerBase64(
   valor: string,
 ): ImagenBase64 | null {
@@ -133,11 +163,9 @@ function extraerBase64(
   if (dataUrl) {
     return {
       tipo: dataUrl[1],
+
       contenido:
-        dataUrl[2].replace(
-          /\s/g,
-          "",
-        ),
+        dataUrl[2].replace(/\s/g, ""),
     };
   }
 
@@ -152,31 +180,36 @@ function extraerBase64(
   ) {
     return {
       tipo: "image/png",
-      contenido:
-        base64Limpio,
+
+      contenido: base64Limpio,
     };
   }
 
   return null;
 }
 
+// ======================================================
+// CONVERTIR BASE64 EN IMAGEN BINARIA
+// ======================================================
+
 function convertirBase64EnArrayBuffer(
   contenido: string,
 ): ArrayBuffer {
-  const binario = atob(contenido);
+  const binario =
+    atob(contenido);
 
-  const buffer = new ArrayBuffer(
-    binario.length,
-  );
+  const buffer =
+    new ArrayBuffer(
+      binario.length,
+    );
 
-  const bytes = new Uint8Array(
-    buffer,
-  );
+  const bytes =
+    new Uint8Array(buffer);
 
   for (
     let indice = 0;
     indice < binario.length;
-    indice += 1
+    indice++
   ) {
     bytes[indice] =
       binario.charCodeAt(indice);
@@ -185,21 +218,21 @@ function convertirBase64EnArrayBuffer(
   return buffer;
 }
 
+// ======================================================
+// NORMALIZAR URL DE LA IMAGEN
+// ======================================================
+
 function normalizarUrlFbib(
   valor: string,
 ): string | null {
   if (
-    valor.startsWith(
-      "https://",
-    )
+    valor.startsWith("https://")
   ) {
     return valor;
   }
 
   if (
-    valor.startsWith(
-      "http://",
-    )
+    valor.startsWith("http://")
   ) {
     return valor.replace(
       "http://",
@@ -207,27 +240,36 @@ function normalizarUrlFbib(
     );
   }
 
-  if (valor.startsWith("/")) {
+  if (
+    valor.startsWith("/")
+  ) {
     return `https://www.fbib.es${valor}`;
   }
 
   return null;
 }
 
+// ======================================================
+// OBTENER IMAGEN DESDE URL
+// ======================================================
+
 async function crearRespuestaDesdeUrl(
   urlImagen: string,
 ): Promise<Response> {
   const respuesta =
-    await fetch(urlImagen, {
-      method: "GET",
-      headers: {
-        Accept: "image/*",
+    await fetch(
+      urlImagen,
+      {
+        method: "GET",
+
+        headers: {
+          Accept: "image/*",
+        },
+
+        signal:
+          AbortSignal.timeout(10000),
       },
-      signal:
-        AbortSignal.timeout(
-          10000,
-        ),
-    });
+    );
 
   if (!respuesta.ok) {
     throw new Error(
@@ -253,206 +295,292 @@ async function crearRespuestaDesdeUrl(
   const contenido =
     await respuesta.arrayBuffer();
 
+  if (
+    contenido.byteLength === 0
+  ) {
+    throw new Error(
+      "La imagen recibida está vacía.",
+    );
+  }
+
   return new Response(
     contenido,
     {
       status: 200,
+
       headers: {
-        "Cache-Control":
-          "private, max-age=86400",
+        ...cabecerasImagen,
+
         "Content-Type": tipo,
-        "X-Content-Type-Options":
-          "nosniff",
+
+        "Content-Length":
+          String(contenido.byteLength),
       },
     },
   );
 }
 
-export const GET: APIRoute =
-  async ({
-    cookies,
-    url,
-  }) => {
-    const tokenSesion =
-      cookies.get(
-        NOMBRE_COOKIE_SESION,
-      )?.value;
+// ======================================================
+// GET — OBTENER ESCUDO
+// ======================================================
 
-    if (!tokenSesion) {
+export const GET: APIRoute = async ({
+  cookies,
+
+  url,
+}) => {
+  // ====================================================
+  // COMPROBAR SESIÓN
+  // ====================================================
+
+  const tokenSesion =
+    cookies.get(
+      NOMBRE_COOKIE_SESION,
+    )?.value;
+
+  if (!tokenSesion) {
+    return respuestaError(
+      "Debes iniciar sesión para consultar el escudo.",
+
+      401,
+    );
+  }
+
+  let sesion;
+
+  try {
+    sesion =
+      await obtenerUsuarioSesion(
+        tokenSesion,
+      );
+  } catch (error) {
+    console.error(
+      "[PUBLICACIONES] Error comprobando la sesión para consultar un escudo:",
+
+      error,
+    );
+
+    return respuestaError(
+      "No se ha podido comprobar la sesión.",
+
+      500,
+    );
+  }
+
+  if (!sesion) {
+    cookies.delete(
+      NOMBRE_COOKIE_SESION,
+
+      {
+        path: "/",
+      },
+    );
+
+    return respuestaError(
+      "La sesión no es válida o ha caducado.",
+
+      401,
+    );
+  }
+
+  // ====================================================
+  // COMPROBAR PERMISOS
+  // ====================================================
+
+  let autorizado = false;
+
+  try {
+    autorizado =
+      await comprobarPermisoUsuario(
+        sesion.acceso,
+
+        "publicaciones.gestionar",
+      );
+  } catch (error) {
+    console.error(
+      "[PUBLICACIONES] Error comprobando los permisos para consultar un escudo:",
+
+      error,
+    );
+
+    return respuestaError(
+      "No se ha podido comprobar el permiso del usuario.",
+
+      500,
+    );
+  }
+
+  if (!autorizado) {
+    return respuestaError(
+      "No tienes permiso para consultar este escudo.",
+
+      403,
+    );
+  }
+
+  // ====================================================
+  // OBTENER IDENTIFICADOR DEL EQUIPO
+  // ====================================================
+
+  /*
+   * Compatibilidad con las URLs antiguas
+   * y con las generadas por el nuevo
+   * sistema de publicaciones.
+   *
+   * Ambos parámetros representan el
+   * identificador FBIB del equipo.
+   */
+
+  const equipoFbibId =
+    convertirTexto(
+      url.searchParams.get(
+        "equipoFbibId",
+      ),
+    ) ||
+    convertirTexto(
+      url.searchParams.get(
+        "idEquipo",
+      ),
+    );
+
+  if (
+    !equipoFbibId ||
+
+    equipoFbibId.length > 100 ||
+
+    !/^[A-Za-z0-9_-]+$/.test(
+      equipoFbibId,
+    )
+  ) {
+    return respuestaError(
+      "El identificador FBIB del equipo no es válido.",
+
+      400,
+    );
+  }
+
+  // ====================================================
+  // CONSULTAR ESCUDO EN FBIB
+  // ====================================================
+
+  try {
+    const resultado =
+      await obtenerDatosEsbFbib(
+        `/Clubs/getImageByTeamId/${encodeURIComponent(
+          equipoFbibId,
+        )}`,
+      );
+
+    const imagen =
+      extraerValorImagen(
+        resultado,
+      );
+
+    if (!imagen) {
       return respuestaError(
-        "Debes iniciar sesión para consultar el escudo.",
-        401,
+        "La FBIB no dispone de un escudo para este equipo.",
+
+        404,
       );
     }
 
-    let sesion;
+    // ==================================================
+    // IMAGEN EN FORMATO BASE64
+    // ==================================================
 
-    try {
-      sesion =
-        await obtenerUsuarioSesion(
-          tokenSesion,
+    const imagenBase64 =
+      extraerBase64(imagen);
+
+    if (imagenBase64) {
+      const buffer =
+        convertirBase64EnArrayBuffer(
+          imagenBase64.contenido,
         );
-    } catch (error) {
-      console.error(
-        "Error comprobando la sesión para consultar un escudo FBIB:",
-        error,
-      );
 
-      return respuestaError(
-        "No se ha podido comprobar la sesión.",
-        500,
-      );
-    }
-
-    if (!sesion) {
-      cookies.delete(
-        NOMBRE_COOKIE_SESION,
-        {
-          path: "/",
-        },
-      );
-
-      return respuestaError(
-        "La sesión no es válida o ha caducado.",
-        401,
-      );
-    }
-
-    let autorizado = false;
-
-    try {
-      autorizado =
-        await comprobarPermisoUsuario(
-          sesion.acceso,
-          "publicaciones.gestionar",
-        );
-    } catch (error) {
-      console.error(
-        "Error comprobando el permiso publicaciones.gestionar:",
-        error,
-      );
-
-      return respuestaError(
-        "No se ha podido comprobar el permiso del usuario.",
-        500,
-      );
-    }
-
-    if (!autorizado) {
-      return respuestaError(
-        "No tienes permiso para consultar este escudo.",
-        403,
-      );
-    }
-
-    const equipoFbibId =
-      convertirTexto(
-        url.searchParams.get(
-          "equipoFbibId",
-        ),
-      );
-
-    if (
-      !equipoFbibId ||
-      equipoFbibId.length > 100 ||
-      !/^[A-Za-z0-9_-]+$/.test(
-        equipoFbibId,
-      )
-    ) {
-      return respuestaError(
-        "El identificador FBIB del equipo no es válido.",
-        400,
-      );
-    }
-
-    try {
-      const resultado =
-        await obtenerDatosEsbFbib(
-          `/Clubs/getImageByTeamId/${encodeURIComponent(
-            equipoFbibId,
-          )}`,
-        );
-
-      const imagen =
-        extraerValorImagen(
-          resultado,
-        );
-
-      if (!imagen) {
+      if (
+        buffer.byteLength === 0
+      ) {
         return respuestaError(
-          "La FBIB no dispone de un escudo para este equipo.",
-          404,
-        );
-      }
+          "El escudo recibido está vacío.",
 
-      const imagenBase64 =
-        extraerBase64(imagen);
-
-      if (imagenBase64) {
-        const buffer =
-            convertirBase64EnArrayBuffer(
-                imagenBase64.contenido,
-            );
-
-            return new Response(
-            buffer,
-            {
-                status: 200,
-                headers: {
-                "Cache-Control":
-                    "private, max-age=86400",
-                "Content-Type":
-                    imagenBase64.tipo,
-                "Content-Length":
-                    String(buffer.byteLength),
-                "X-Content-Type-Options":
-                    "nosniff",
-                },
-            },
-            );
-      }
-
-      const urlImagen =
-        normalizarUrlFbib(
-          imagen,
-        );
-
-      if (!urlImagen) {
-        return respuestaError(
-          "El formato del escudo recibido no es válido.",
           502,
         );
       }
 
-      return await crearRespuestaDesdeUrl(
-        urlImagen,
+      return new Response(
+        buffer,
+        {
+          status: 200,
+
+          headers: {
+            ...cabecerasImagen,
+
+            "Content-Type":
+              imagenBase64.tipo,
+
+            "Content-Length":
+              String(buffer.byteLength),
+          },
+        },
       );
-    } catch (error) {
-      console.error(
-        `Error obteniendo el escudo FBIB ${equipoFbibId}:`,
-        error,
+    }
+
+    // ==================================================
+    // IMAGEN MEDIANTE URL
+    // ==================================================
+
+    const urlImagen =
+      normalizarUrlFbib(
+        imagen,
       );
 
+    if (!urlImagen) {
       return respuestaError(
-        "No se ha podido obtener el escudo desde la FBIB.",
+        "El formato del escudo recibido no es válido.",
+
         502,
       );
     }
-  };
+
+    return await crearRespuestaDesdeUrl(
+      urlImagen,
+    );
+  } catch (error) {
+    console.error(
+      `[PUBLICACIONES] Error obteniendo el escudo FBIB del equipo ${equipoFbibId}:`,
+
+      error,
+    );
+
+    return respuestaError(
+      "No se ha podido obtener el escudo desde la FBIB.",
+
+      502,
+    );
+  }
+};
+
+// ======================================================
+// MÉTODOS NO PERMITIDOS
+// ======================================================
 
 export const ALL: APIRoute =
   async () => {
     return Response.json(
       {
         ok: false,
+
         data: null,
+
         error:
           "Método no permitido.",
       },
       {
         status: 405,
+
         headers: {
           ...cabecerasJson,
+
           Allow: "GET",
         },
       },
