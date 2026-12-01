@@ -9,6 +9,12 @@ import {
 
 import CalendarioTemporada from "@components/calendario/CalendarioTemporada";
 
+import ModalSuscripcionCalendario from "@components/calendario/ModalSuscripcionCalendario";
+
+import type {
+  EquipoSuscripcionCalendario,
+} from "@components/calendario/ModalSuscripcionCalendario";
+
 import {
   escucharCambiosFavoritos,
   obtenerEquiposFavoritos,
@@ -19,15 +25,21 @@ import type {
   TipoEventoCalendario,
 } from "@components/calendario/CalendarioTemporada";
 
+// ======================================================
+// TIPOS
+// ======================================================
+
 export interface EventoCalendarioClub
   extends EventoCalendario {
   equipoId?: string | null;
   equipoNombre?: string | null;
+
   alcance?:
     | "club"
     | "equipo"
     | "todo-club"
     | "equipos";
+
   equiposIds?: string[];
 }
 
@@ -42,6 +54,18 @@ interface RespuestaCalendarioApi {
   ok: boolean;
   data: DatosCalendarioApi | null;
   error?: string | null;
+}
+
+interface DatosEquiposSuscripcionApi {
+  temporadaId: string | null;
+  temporadaNombre: string | null;
+  equipos: EquipoSuscripcionCalendario[];
+}
+
+interface RespuestaEquiposSuscripcionApi {
+  ok: boolean;
+  data: DatosEquiposSuscripcionApi | null;
+  error: string | null;
 }
 
 type AlcanceCalendario =
@@ -77,6 +101,10 @@ interface PropiedadesIcono {
   tipo: TipoEventoCalendario;
   className?: string;
 }
+
+// ======================================================
+// COMPONENTES AUXILIARES
+// ======================================================
 
 function BotonFiltro({
   activo,
@@ -118,6 +146,7 @@ function BotonFiltro({
             height="11"
             rx="2"
           />
+
           <path d="M7 11V7a5 5 0 0 1 10 0v4" />
         </svg>
       )}
@@ -163,6 +192,42 @@ function IconoTipoEvento({
     />
   );
 }
+
+function IconoSincronizacion({
+  className = "h-5 w-5",
+}: {
+  className?: string;
+}) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect
+        x="3"
+        y="5"
+        width="18"
+        height="16"
+        rx="2"
+      />
+
+      <path d="M16 3v4M8 3v4M3 10h18" />
+
+      <path d="M12 13v5M9.5 15.5h5" />
+    </svg>
+  );
+}
+
+// ======================================================
+// UTILIDADES DEL CALENDARIO
+// ======================================================
 
 function esEntrenamiento(
   evento: EventoCalendarioClub,
@@ -227,7 +292,9 @@ function combinarEventos(
     },
   );
 
-  return Array.from(eventosUnicos.values());
+  return Array.from(
+    eventosUnicos.values(),
+  );
 }
 
 function esEventoGeneralClub(
@@ -238,6 +305,10 @@ function esEventoGeneralClub(
     !evento.equipoId
   );
 }
+
+// ======================================================
+// AVISO DE ACCESO PARA SOCIOS
+// ======================================================
 
 function AvisoAccesoSocios() {
   return (
@@ -269,6 +340,7 @@ function AvisoAccesoSocios() {
                 height="11"
                 rx="2"
               />
+
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
           </span>
@@ -333,11 +405,13 @@ function AvisoAccesoSocios() {
   );
 }
 
+// ======================================================
+// COMPONENTE PRINCIPAL
+// ======================================================
+
 export default function ContenedorCalendario() {
-  const [
-    alcance,
-    setAlcance,
-  ] = useState<AlcanceCalendario>("club");
+  const [alcance, setAlcance] =
+    useState<AlcanceCalendario>("club");
 
   const [
     filtroActividad,
@@ -366,20 +440,57 @@ export default function ContenedorCalendario() {
     Record<string, EventoCalendarioClub[]>
   >({});
 
-  const [
-    cargando,
-    setCargando,
-  ] = useState(false);
+  const [cargando, setCargando] =
+    useState(false);
 
-  const [
-    error,
-    setError,
-  ] = useState<string | null>(null);
+  const [error, setError] =
+    useState<string | null>(null);
 
   const [
     mesSolicitado,
     setMesSolicitado,
   ] = useState<MesCalendario | null>(null);
+
+  // ====================================================
+  // ESTADOS DE SUSCRIPCIÓN
+  // ====================================================
+
+  const [
+    modalSuscripcionAbierto,
+    setModalSuscripcionAbierto,
+  ] = useState(false);
+
+  const [
+    equiposSuscripcion,
+    setEquiposSuscripcion,
+  ] = useState<EquipoSuscripcionCalendario[]>([]);
+
+  const [
+    temporadaSuscripcionId,
+    setTemporadaSuscripcionId,
+  ] = useState<string | null>(null);
+
+  const [
+    favoritosSuscripcionIds,
+    setFavoritosSuscripcionIds,
+  ] = useState<string[]>([]);
+
+  const [
+    cargandoSuscripcion,
+    setCargandoSuscripcion,
+  ] = useState(false);
+
+  const [
+    errorSuscripcion,
+    setErrorSuscripcion,
+  ] = useState<string | null>(null);
+
+  const cargandoSuscripcionRef =
+    useRef(false);
+
+  // ====================================================
+  // REFERENCIAS DEL CALENDARIO
+  // ====================================================
 
   const mesSolicitadoRef =
     useRef<MesCalendario | null>(null);
@@ -395,9 +506,9 @@ export default function ContenedorCalendario() {
   const accesoAnterior =
     useRef<boolean | null>(null);
 
-  // ============================================
+  // ====================================================
   // CARGAR CALENDARIO
-  // ============================================
+  // ====================================================
 
   const cargarMes = useCallback(
     async (
@@ -432,6 +543,7 @@ export default function ContenedorCalendario() {
         versionCarga.current;
 
       mesesCargando.current.add(claveMes);
+
       setCargando(true);
       setError(null);
 
@@ -487,8 +599,7 @@ export default function ContenedorCalendario() {
             ? contenido.data.eventos
             : [];
 
-        // Protección adicional:
-        // nunca conservar entrenamientos
+        // Nunca conservar entrenamientos
         // si el acceso no está autorizado.
 
         const eventosSeguros =
@@ -534,6 +645,7 @@ export default function ContenedorCalendario() {
         mesesCargados.current.add(
           claveMes,
         );
+
       } catch (errorCarga) {
         if (
           versionActual !==
@@ -556,6 +668,7 @@ export default function ContenedorCalendario() {
             ? errorCarga.message
             : "No se ha podido cargar el calendario.",
         );
+
       } finally {
         if (
           versionActual ===
@@ -574,9 +687,133 @@ export default function ContenedorCalendario() {
     [],
   );
 
-  // ============================================
+  // ====================================================
+  // CARGAR EQUIPOS PARA LA SUSCRIPCIÓN
+  // ====================================================
+
+  const abrirModalSuscripcion =
+    useCallback(async () => {
+      if (cargandoSuscripcionRef.current) {
+        return;
+      }
+
+      cargandoSuscripcionRef.current = true;
+
+      setCargandoSuscripcion(true);
+      setErrorSuscripcion(null);
+
+      try {
+        const respuesta = await fetch(
+          "/api/calendario/equipos",
+          {
+            method: "GET",
+            credentials: "same-origin",
+
+            headers: {
+              Accept: "application/json",
+            },
+          },
+        );
+
+        const contenido =
+          (await respuesta.json()) as
+            RespuestaEquiposSuscripcionApi;
+
+        if (
+          !respuesta.ok ||
+          !contenido.ok ||
+          !contenido.data
+        ) {
+          throw new Error(
+            contenido.error ??
+              "No se han podido obtener los equipos disponibles.",
+          );
+        }
+
+        const datos = contenido.data;
+
+        if (!datos.temporadaId) {
+          throw new Error(
+            "No hay ninguna temporada activa disponible.",
+          );
+        }
+
+        if (!Array.isArray(datos.equipos)) {
+          throw new Error(
+            "La lista de equipos recibida no es válida.",
+          );
+        }
+
+        setEquiposSuscripcion(
+          datos.equipos,
+        );
+
+        setTemporadaSuscripcionId(
+          datos.temporadaId,
+        );
+
+        setFavoritosSuscripcionIds(
+          obtenerEquiposFavoritos(
+            datos.temporadaId,
+          ),
+        );
+
+        setModalSuscripcionAbierto(true);
+
+      } catch (errorCarga) {
+        console.error(
+          "[SUSCRIPCIÓN CALENDARIO] Error obteniendo equipos:",
+          errorCarga,
+        );
+
+        setErrorSuscripcion(
+          errorCarga instanceof Error
+            ? errorCarga.message
+            : "No se ha podido abrir la suscripción al calendario.",
+        );
+
+      } finally {
+        cargandoSuscripcionRef.current =
+          false;
+
+        setCargandoSuscripcion(false);
+      }
+    }, []);
+
+  const cerrarModalSuscripcion =
+    useCallback(() => {
+      setModalSuscripcionAbierto(false);
+    }, []);
+
+  // Mantener actualizados los favoritos
+  // mientras el modal está abierto.
+
+  useEffect(() => {
+    if (
+      !modalSuscripcionAbierto ||
+      !temporadaSuscripcionId
+    ) {
+      return;
+    }
+
+    setFavoritosSuscripcionIds(
+      obtenerEquiposFavoritos(
+        temporadaSuscripcionId,
+      ),
+    );
+
+    return escucharCambiosFavoritos(
+      temporadaSuscripcionId,
+      setFavoritosSuscripcionIds,
+    );
+  }, [
+    modalSuscripcionAbierto,
+    temporadaSuscripcionId,
+  ]);
+
+  // ====================================================
   // REFRESCAR ACCESO AL VOLVER A LA PESTAÑA
-  // ============================================
+  // ====================================================
 
   useEffect(() => {
     function actualizarSesion() {
@@ -637,9 +874,9 @@ export default function ContenedorCalendario() {
     };
   }, [cargarMes]);
 
-  // ============================================
+  // ====================================================
   // EQUIPOS FAVORITOS
-  // ============================================
+  // ====================================================
 
   useEffect(() => {
     if (!temporadaId) {
@@ -658,11 +895,6 @@ export default function ContenedorCalendario() {
       setFavoritosIds,
     );
   }, [temporadaId]);
-
-  // En "Todo el club" se mantiene
-  // el comportamiento original:
-  // los socios consultan entrenamientos
-  // desde sus equipos favoritos.
 
   useEffect(() => {
     if (
@@ -688,9 +920,9 @@ export default function ContenedorCalendario() {
     filtroActividad === "entrenamientos" &&
     accesoRestringido;
 
-  // ============================================
+  // ====================================================
   // EVENTOS AUTORIZADOS
-  // ============================================
+  // ====================================================
 
   const todosLosEventos = useMemo(
     () => {
@@ -716,13 +948,6 @@ export default function ContenedorCalendario() {
     () => new Set(favoritosIds),
     [favoritosIds],
   );
-
-  // Todo el club:
-  // partidos y eventos generales.
-  //
-  // Favoritos:
-  // partidos y entrenamientos de favoritos,
-  // además de eventos generales.
 
   const eventosPorAlcance = useMemo(
     () => {
@@ -772,9 +997,9 @@ export default function ContenedorCalendario() {
     ],
   );
 
-  // ============================================
+  // ====================================================
   // CONTADORES
-  // ============================================
+  // ====================================================
 
   const cantidades = useMemo(
     () => ({
@@ -822,9 +1047,9 @@ export default function ContenedorCalendario() {
     );
   };
 
-  // ============================================
+  // ====================================================
   // INTERFAZ
-  // ============================================
+  // ====================================================
 
   return (
     <section
@@ -832,6 +1057,9 @@ export default function ContenedorCalendario() {
       aria-labelledby="titulo-calendario"
     >
       <div className="mb-4 overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-low shadow-sm">
+
+        {/* CABECERA */}
+
         <div className="border-b border-outline-variant/60 px-4 py-4 sm:px-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
@@ -902,6 +1130,8 @@ export default function ContenedorCalendario() {
             </div>
           </div>
         </div>
+
+        {/* FILTROS */}
 
         <div className="px-4 py-4 sm:px-5">
           <p className="mb-2 text-xs font-bold uppercase tracking-wide text-on-surface-variant">
@@ -975,9 +1205,12 @@ export default function ContenedorCalendario() {
             />
           </div>
 
+          {/* LEYENDA */}
+
           <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold text-on-surface-variant">
             <span className="inline-flex items-center gap-1.5 text-primary">
               <IconoTipoEvento tipo="evento" />
+
               Evento del club
             </span>
 
@@ -986,16 +1219,19 @@ export default function ContenedorCalendario() {
                 <>
                   <span className="inline-flex items-center gap-1.5 text-success">
                     <IconoTipoEvento tipo="entreno" />
+
                     Entrenamiento
                   </span>
 
                   <span className="inline-flex items-center gap-1.5 text-primary">
                     <IconoTipoEvento tipo="entreno-modificado" />
+
                     Modificación
                   </span>
 
                   <span className="inline-flex items-center gap-1.5 text-error">
                     <IconoTipoEvento tipo="entreno-cancelado" />
+
                     Cancelado
                   </span>
                 </>
@@ -1003,16 +1239,114 @@ export default function ContenedorCalendario() {
 
             <span className="inline-flex items-center gap-1.5 text-secondary">
               <IconoTipoEvento tipo="partido-casa" />
+
               Partido en casa
             </span>
 
             <span className="inline-flex items-center gap-1.5 text-outline">
               <IconoTipoEvento tipo="partido-fuera" />
+
               Partido fuera
             </span>
           </div>
         </div>
       </div>
+
+      {/* SUSCRIPCIÓN AL CALENDARIO */}
+
+      {/* <section
+        className="mb-4 overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-lowest shadow-sm"
+        aria-labelledby="titulo-sincronizacion"
+      >
+        <div className="flex flex-col gap-4 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary-container text-on-primary-container">
+              <IconoSincronizacion className="h-7 w-7" />
+            </span>
+
+            <div className="min-w-0">
+              <h3
+                id="titulo-sincronizacion"
+                className="text-sm font-bold text-on-surface sm:text-base"
+              >
+                Lleva nuestros partidos
+                en tu calendario
+              </h3>
+
+              <p className="mt-1 text-xs leading-5 text-on-surface-variant sm:text-sm">
+                Sincroniza los partidos
+                del club con Google Calendar,
+                Apple Calendar, Outlook
+                y otras aplicaciones.
+              </p>
+
+              <a
+                href="/calendario/suscripciones"
+                className="mt-2 inline-flex text-xs font-bold text-primary hover:underline"
+              >
+                Información y cancelación
+                de suscripciones
+              </a>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              void abrirModalSuscripcion()
+            }
+            disabled={cargandoSuscripcion}
+            aria-busy={cargandoSuscripcion}
+            aria-haspopup="dialog"
+            className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-60 lg:w-auto"
+          >
+            {cargandoSuscripcion ? (
+              <>
+                <span
+                  className="h-5 w-5 animate-spin rounded-full border-2 border-current border-r-transparent"
+                  aria-hidden="true"
+                />
+
+                Preparando calendario…
+              </>
+            ) : (
+              <>
+                <IconoSincronizacion />
+
+                Sincronizar calendario
+              </>
+            )}
+          </button>
+        </div>
+
+        {errorSuscripcion && (
+          <div
+            role="alert"
+            className="border-t border-error/20 bg-error-container px-4 py-3 text-sm text-on-error-container sm:px-5"
+          >
+            <p className="font-bold">
+              No se ha podido abrir
+              la suscripción.
+            </p>
+
+            <p className="mt-1 text-xs">
+              {errorSuscripcion}
+            </p>
+
+            <button
+              type="button"
+              disabled={cargandoSuscripcion}
+              onClick={() =>
+                void abrirModalSuscripcion()
+              }
+              className="mt-3 rounded-lg border border-current px-3 py-2 text-xs font-bold"
+            >
+              Volver a intentarlo
+            </button>
+          </div>
+        )}
+      </section> */}
 
       {/* AVISO DE ACCESO EXCLUSIVO */}
 
@@ -1054,6 +1388,7 @@ export default function ContenedorCalendario() {
               Los entrenamientos de tus
               equipos favoritos son
               exclusivos para socios.{" "}
+
               <a
                 href="/socios/iniciar-sesion"
                 className="font-bold text-primary underline underline-offset-4"
@@ -1080,6 +1415,7 @@ export default function ContenedorCalendario() {
               eventos generales del club.
               Añade equipos a favoritos
               para consultar sus partidos
+
               {puedeVerEntrenamientos
                 ? " y entrenamientos."
                 : "."}
@@ -1157,6 +1493,29 @@ export default function ContenedorCalendario() {
           la FBIB.
         </p>
       </div>
+
+      {/* MODAL DE SUSCRIPCIÓN */}
+
+      {modalSuscripcionAbierto && (
+        <ModalSuscripcionCalendario
+          abierto={modalSuscripcionAbierto}
+
+          onCerrar={cerrarModalSuscripcion}
+
+          equipos={equiposSuscripcion}
+
+          favoritosIds={
+            favoritosSuscripcionIds
+          }
+
+          tipoInicial={
+            alcance === "favoritos" &&
+            favoritosSuscripcionIds.length > 0
+              ? "favoritos"
+              : "todos"
+          }
+        />
+      )}
     </section>
   );
 }
