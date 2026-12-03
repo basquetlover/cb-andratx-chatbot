@@ -19,20 +19,22 @@ import type {
 
 interface DatosEquipoClub {
   id: string;
-
   nombre: string | null;
-
   nombre_corto: string | null;
-
   categoria: string | null;
-
   genero: string | null;
-
   nivel: string | null;
-
   imagen: string | null;
-
   id_equipo_fbib: string | null;
+}
+
+interface DatosUbicacionPublicacion {
+  campo: string;
+  pabellon: string | null;
+  municipio: string | null;
+  localidad: string | null;
+  direccion: string | null;
+  codigoPostal: string | null;
 }
 
 export interface PartidoPeriodoPublicacion
@@ -92,7 +94,6 @@ export class ErrorObtenerPartidosPeriodoPublicacion
 
   constructor(
     mensaje: string,
-
     status = 500,
   ) {
     super(mensaje);
@@ -120,8 +121,9 @@ function texto(
 
   return (
     String(valor)
-      .trim()
-      .replace(/\s+/g, " ") ||
+      .normalize("NFC")
+      .replace(/\s+/g, " ")
+      .trim() ||
     null
   );
 }
@@ -169,18 +171,41 @@ function esFechaIsoValida(
   );
 }
 
+// ======================================================
+// NORMALIZAR HORAS
+// ======================================================
+
 function normalizarHora(
   valor: string | null,
 ): string | null {
-  if (!valor) {
+  const hora =
+    texto(valor);
+
+  if (!hora) {
+    return null;
+  }
+
+  /*
+   * Unificar los formatos de hora
+   * recibidos desde las distintas fuentes.
+   *
+   * 9:30     -> 09:30
+   * 09:30    -> 09:30
+   * 09:30:00 -> 09:30
+   */
+
+  const coincidencia =
+    hora.match(
+      /^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/,
+    );
+
+  if (!coincidencia) {
     return null;
   }
 
   return (
-    valor.match(
-      /^([01]\d|2[0-3]):[0-5]\d/,
-    )?.[0] ??
-    null
+    `${coincidencia[1].padStart(2, "0")}:` +
+    coincidencia[2]
   );
 }
 
@@ -197,7 +222,6 @@ async function obtenerDatosEquiposClub(
 
   const {
     data,
-
     error,
   } = await supabaseServidor
     .from("equipos")
@@ -213,12 +237,10 @@ async function obtenerDatosEquiposClub(
     `)
     .eq(
       "temporada_id",
-
       temporadaId,
     )
     .eq(
       "activo",
-
       true,
     );
 
@@ -235,9 +257,8 @@ async function obtenerDatosEquiposClub(
 
   return new Map(
     equipos.map(
-      (equipo) => [
+      equipo => [
         equipo.id,
-
         equipo,
       ],
     ),
@@ -256,7 +277,7 @@ function obtenerEquipoClub(
   if (partido.equipoIdClub) {
     const equipo =
       equipos.find(
-        (elemento) =>
+        elemento =>
           elemento.id === partido.equipoIdClub,
       );
 
@@ -267,7 +288,7 @@ function obtenerEquipoClub(
 
   const equipoParticipante =
     equipos.find(
-      (equipo) =>
+      equipo =>
         partido.equiposIdsClub.includes(
           equipo.id,
         ),
@@ -279,13 +300,12 @@ function obtenerEquipoClub(
 
   const identificadores = [
     partido.local.id,
-
     partido.visitante.id,
   ].filter(Boolean);
 
   const equipoFbib =
     equipos.find(
-      (equipo) =>
+      equipo =>
         equipo.idEquipoFbib &&
         identificadores.includes(
           equipo.idEquipoFbib,
@@ -306,15 +326,13 @@ function obtenerPosicionEquipoClub(
 ): "local" | "visitante" | null {
   if (equipo?.idEquipoFbib) {
     if (
-      partido.local.id ===
-      equipo.idEquipoFbib
+      partido.local.id === equipo.idEquipoFbib
     ) {
       return "local";
     }
 
     if (
-      partido.visitante.id ===
-      equipo.idEquipoFbib
+      partido.visitante.id === equipo.idEquipoFbib
     ) {
       return "visitante";
     }
@@ -327,7 +345,6 @@ function obtenerPosicionEquipoClub(
   if (equipo) {
     const nombres = [
       equipo.nombre,
-
       equipo.nombreCorto,
     ]
       .map(normalizarNombreEquipo)
@@ -358,10 +375,7 @@ function obtenerPosicionEquipoClub(
     }
   }
 
-  /*
-   * Última comprobación para partidos
-   * propios sin identificador FBIB.
-   */
+  // Partidos propios sin identificador FBIB.
 
   const localAndratx =
     normalizarNombreEquipo(
@@ -460,25 +474,20 @@ function normalizarCategoria(
     string
   > = {
     escoleta: "Escoleta",
-
     escuela: "Escoleta",
 
     iniciacion: "Iniciació",
-
     iniciacio: "Iniciació",
 
     premini: "Premini",
-
     "pre mini": "Premini",
 
     mini: "Mini",
-
     minibasquet: "Mini",
 
     infantil: "Infantil",
 
     cadete: "Cadet",
-
     cadet: "Cadet",
 
     junior: "Júnior",
@@ -486,7 +495,6 @@ function normalizarCategoria(
     senior: "Sènior",
 
     veteranos: "Veterans",
-
     veterans: "Veterans",
   };
 
@@ -509,59 +517,49 @@ function extraerCategoriaDesdeNombre(
   const categorias = [
     {
       patron: /\b(premini|pre mini)\b/,
-
       nombre: "Premini",
     },
     {
       patron: /\b(mini|minibasquet)\b/,
-
       nombre: "Mini",
     },
     {
       patron: /\binfantil\b/,
-
       nombre: "Infantil",
     },
     {
       patron: /\b(cadet|cadete)\b/,
-
       nombre: "Cadet",
     },
     {
       patron: /\bjunior\b/,
-
       nombre: "Júnior",
     },
     {
       patron: /\bsenior\b/,
-
       nombre: "Sènior",
     },
     {
       patron: /\b(iniciacio|iniciacion)\b/,
-
       nombre: "Iniciació",
     },
     {
       patron: /\b(escoleta|escuela)\b/,
-
       nombre: "Escoleta",
     },
     {
       patron: /\+40\b/,
-
       nombre: "+40",
     },
     {
       patron: /\b(veterans|veteranos)\b/,
-
       nombre: "Veterans",
     },
   ];
 
   const categoria =
     categorias.find(
-      (elemento) =>
+      elemento =>
         elemento.patron.test(valor),
     );
 
@@ -608,11 +606,8 @@ function obtenerLetraEquipo(
 ): string | null {
   const nombres = [
     equipo?.nombre_corto,
-
     equipo?.nombre,
-
     equipoCombinado?.nombreCorto,
-
     equipoCombinado?.nombre,
   ];
 
@@ -625,10 +620,8 @@ function obtenerLetraEquipo(
     }
 
     /*
-     * Solo detectamos letras independientes
+     * Solo detectar letras independientes
      * situadas al final del nombre.
-     *
-     * Ejemplo: Mini Femení A
      */
 
     const coincidencia =
@@ -662,11 +655,8 @@ function obtenerCategoriaEquipo(
 
   const nombres = [
     equipo?.nombre_corto,
-
     equipo?.nombre,
-
     equipoCombinado?.nombreCorto,
-
     equipoCombinado?.nombre,
   ];
 
@@ -676,13 +666,6 @@ function obtenerCategoriaEquipo(
           categoriaRegistrada,
         )
       : null;
-
-  /*
-   * Si la categoría registrada contiene
-   * el nombre de una competición,
-   * intentamos obtener una categoría
-   * más representativa desde el equipo.
-   */
 
   if (
     categoria &&
@@ -716,13 +699,9 @@ function obtenerCategoriaEquipo(
   if (!categoria) {
     categoria =
       texto(equipo?.nombre_corto) ??
-
       texto(equipoCombinado?.nombreCorto) ??
-
       texto(equipo?.nombre) ??
-
       texto(equipoCombinado?.nombre) ??
-
       texto(partido.categoria);
   }
 
@@ -745,7 +724,6 @@ function obtenerCategoriaEquipo(
   const letra =
     obtenerLetraEquipo(
       equipo,
-
       equipoCombinado,
     );
 
@@ -774,11 +752,6 @@ function obtenerNivelEquipo(
   if (!nivel) {
     return null;
   }
-
-  /*
-   * Si el nivel solo contiene una letra,
-   * añadimos una descripción legible.
-   */
 
   if (/^[A-Z]$/i.test(nivel)) {
     return `Nivell ${nivel.toUpperCase()}`;
@@ -840,7 +813,6 @@ function normalizarUrlImagen(
   if (imagen.startsWith("http://")) {
     return imagen.replace(
       /^http:\/\//,
-
       "https://",
     );
   }
@@ -859,13 +831,7 @@ function obtenerEscudoRival(
     return ESCUDO_CLUB;
   }
 
-  /*
-   * Prioridad 1:
-   * Endpoint interno que consulta FBIB.
-   *
-   * Evita depender de las restricciones
-   * CORS de las imágenes externas.
-   */
+  // Prioridad al endpoint interno de FBIB.
 
   const escudoInterno =
     crearUrlEscudoFbib(
@@ -876,98 +842,258 @@ function obtenerEscudoRival(
     return escudoInterno;
   }
 
-  /*
-   * Prioridad 2:
-   * Escudo proporcionado por el
-   * servicio de partidos combinados.
-   */
-
   return normalizarUrlImagen(
     escudoOriginal,
   );
 }
 
 // ======================================================
-// UBICACIÓN
+// NORMALIZACIÓN DE UBICACIONES
 // ======================================================
 
-function obtenerInstalacion(
-  partido: PartidoCombinado,
-): string {
-  const ubicacion =
-    texto(partido.ubicacion) ??
+/*
+ * Los campos de ubicación pueden llegar
+ * con diferentes formatos desde FBIB
+ * y desde las instalaciones registradas
+ * en la base de datos.
+ *
+ * Centralizamos su preparación para
+ * evitar diferencias artificiales entre
+ * las sucesivas importaciones.
+ */
 
-    texto(partido.campo) ??
+// ======================================================
+// NORMALIZAR LOCALIDAD
+// ======================================================
 
-    "";
-
-  const localidad =
-    texto(partido.localidad);
-
-  /*
-   * El servicio combinado puede devolver
-   * "Pabellón · Localidad".
-   *
-   * Separamos la localidad porque tiene
-   * su propio campo en la publicación.
-   */
-
-  if (
-    localidad &&
-    ubicacion.includes(" · ")
-  ) {
-    const partes =
-      ubicacion.split(" · ");
-
-    const ultimaParte =
-      partes[partes.length - 1];
-
-    if (
-      normalizarTexto(ultimaParte) ===
-      normalizarTexto(localidad)
-    ) {
-      partes.pop();
-
-      return (
-        partes.join(" · ").trim() ||
-        ubicacion
-      );
-    }
-  }
-
-  return ubicacion;
-}
-
-function obtenerLocalidad(
-  partido: PartidoCombinado,
+function normalizarLocalidad(
+  valor: unknown,
 ): string | null {
   const localidad =
-    texto(partido.localidad);
+    texto(valor);
 
   if (!localidad) {
     return null;
   }
 
   /*
-   * Evitar duplicar el código postal
-   * si aparece junto a la localidad.
+   * El código postal dispone de un campo
+   * independiente. No debe formar parte
+   * del nombre de la localidad.
+   *
+   * 07150 Andratx  -> Andratx
+   * 07150, Andratx -> Andratx
    */
 
-  return (
+  const resultado =
     localidad
-      .replace(/^\d{5}\s*/, "")
-      .trim() ||
+      .replace(
+        /^\d{5}(?=$|[\s,·-])[\s,·-]*/,
+        "",
+      )
+      .replace(/\s+/g, " ")
+      .trim();
+
+  return resultado || null;
+}
+
+// ======================================================
+// COMPARAR LOCALIDADES
+// ======================================================
+
+function compararLocalidades(
+  primera: unknown,
+
+  segunda: unknown,
+): boolean {
+  const primeraNormalizada =
+    normalizarTexto(
+      normalizarLocalidad(primera),
+    );
+
+  const segundaNormalizada =
+    normalizarTexto(
+      normalizarLocalidad(segunda),
+    );
+
+  return (
+    primeraNormalizada.length > 0 &&
+    segundaNormalizada.length > 0 &&
+    primeraNormalizada === segundaNormalizada
+  );
+}
+
+// ======================================================
+// OBTENER LOCALIDAD
+// ======================================================
+
+function obtenerLocalidad(
+  partido: PartidoCombinado,
+): string | null {
+  return normalizarLocalidad(
+    partido.localidad,
+  );
+}
+
+// ======================================================
+// LIMPIAR NOMBRE DE LA INSTALACIÓN
+// ======================================================
+
+function limpiarNombreInstalacion(
+  valor: unknown,
+
+  localidad: string | null,
+): string | null {
+  const instalacion =
+    texto(valor);
+
+  if (!instalacion) {
+    return null;
+  }
+
+  const partes =
+    instalacion
+      .split("·")
+      .map(
+        parte =>
+          parte.trim(),
+      )
+      .filter(Boolean);
+
+  if (partes.length === 0) {
+    return null;
+  }
+
+  /*
+   * Eliminar únicamente las localidades
+   * duplicadas al final de la instalación.
+   *
+   * No se eliminan nombres de pistas,
+   * anexos ni otros datos de la instalación.
+   */
+
+  while (
+    partes.length > 1 &&
+    localidad
+  ) {
+    const ultimaParte =
+      partes[partes.length - 1];
+
+    if (
+      !compararLocalidades(
+        ultimaParte,
+        localidad,
+      )
+    ) {
+      break;
+    }
+
+    partes.pop();
+  }
+
+  return (
+    partes.join(" · ").trim() ||
     null
   );
 }
 
+// ======================================================
+// OBTENER INSTALACIÓN
+// ======================================================
+
+function obtenerInstalacion(
+  partido: PartidoCombinado,
+
+  localidad: string | null,
+): string {
+  /*
+   * Mantener la prioridad original
+   * del servicio de partidos combinados.
+   *
+   * La ubicación efectiva puede incluir
+   * correcciones internas del club.
+   */
+
+  const ubicacion =
+    limpiarNombreInstalacion(
+      partido.ubicacion,
+      localidad,
+    );
+
+  const campo =
+    limpiarNombreInstalacion(
+      partido.campo,
+      localidad,
+    );
+
+  /*
+   * Si la ubicación únicamente contiene
+   * la localidad, utilizar el campo cuando
+   * aporte un nombre de instalación distinto.
+   */
+
+  if (
+    ubicacion &&
+    localidad &&
+    compararLocalidades(
+      ubicacion,
+      localidad,
+    ) &&
+    campo &&
+    !compararLocalidades(
+      campo,
+      localidad,
+    )
+  ) {
+    return campo;
+  }
+
+  /*
+   * No utilizar la localidad como si fuera
+   * el nombre de una instalación cuando
+   * no existe información adicional.
+   */
+
+  const instalacion =
+    ubicacion ??
+    campo ??
+    "";
+
+  if (
+    localidad &&
+    compararLocalidades(
+      instalacion,
+      localidad,
+    )
+  ) {
+    return "";
+  }
+
+  return instalacion;
+}
+
+// ======================================================
+// OBTENER DIRECCIÓN
+// ======================================================
+
 function obtenerDireccion(
   partido: PartidoCombinado,
 ): string | null {
+  /*
+   * Conservar la dirección original.
+   *
+   * Solo eliminar espacios innecesarios,
+   * sin modificar números ni nombres.
+   */
+
   return texto(
     partido.direccion,
   );
 }
+
+// ======================================================
+// OBTENER CÓDIGO POSTAL
+// ======================================================
 
 function obtenerCodigoPostal(
   partido: PartidoCombinado,
@@ -975,23 +1101,110 @@ function obtenerCodigoPostal(
   const codigoPostal =
     texto(partido.codigoPostal);
 
+  /*
+   * Prioridad al código postal recibido
+   * explícitamente desde el servicio.
+   */
+
   if (codigoPostal) {
-    return codigoPostal;
+    if (/^\d{4,5}$/.test(codigoPostal)) {
+      return codigoPostal.padStart(
+        5,
+        "0",
+      );
+    }
+
+    const coincidencia =
+      codigoPostal.match(
+        /\b\d{5}\b/,
+      );
+
+    if (coincidencia) {
+      return coincidencia[0];
+    }
+  }
+
+  /*
+   * Si la localidad incluye el código
+   * postal, recuperarlo antes de limpiar
+   * el nombre de la población.
+   */
+
+  const localidad =
+    texto(partido.localidad) ?? "";
+
+  const codigoEnLocalidad =
+    localidad.match(
+      /^\d{5}(?=$|[\s,·-])/,
+    )?.[0];
+
+  if (codigoEnLocalidad) {
+    return codigoEnLocalidad;
   }
 
   const direccion =
     texto(partido.direccion) ?? "";
 
-  const localidad =
-    texto(partido.localidad) ?? "";
-
   return (
-    direccion.match(/\b\d{5}\b/)?.[0] ??
-
-    localidad.match(/\b\d{5}\b/)?.[0] ??
-
+    direccion.match(
+      /\b\d{5}\b/,
+    )?.[0] ??
     null
   );
+}
+
+// ======================================================
+// OBTENER DATOS COMPLETOS DE UBICACIÓN
+// ======================================================
+
+function obtenerDatosUbicacion(
+  partido: PartidoCombinado,
+): DatosUbicacionPublicacion {
+  const localidad =
+    obtenerLocalidad(
+      partido,
+    );
+
+  const campo =
+    obtenerInstalacion(
+      partido,
+      localidad,
+    );
+
+  const direccion =
+    obtenerDireccion(
+      partido,
+    );
+
+  const codigoPostal =
+    obtenerCodigoPostal(
+      partido,
+    );
+
+  /*
+   * Los campos equivalentes deben
+   * contener siempre la misma información.
+   *
+   * Se mantienen ambos nombres por
+   * compatibilidad con los tipos y
+   * publicaciones existentes.
+   */
+
+  return {
+    campo,
+
+    pabellon:
+      campo || null,
+
+    municipio:
+      localidad,
+
+    localidad,
+
+    direccion,
+
+    codigoPostal,
+  };
 }
 
 // ======================================================
@@ -1019,15 +1232,12 @@ function convertirPartido(
   const equipoCombinado =
     obtenerEquipoClub(
       partido,
-
       equipos,
     );
 
   const equipoId =
     equipoCombinado?.id ??
-
     partido.equipoIdClub ??
-
     "";
 
   const equipo =
@@ -1043,7 +1253,6 @@ function convertirPartido(
   const posicion =
     obtenerPosicionEquipoClub(
       partido,
-
       equipoCombinado,
     );
 
@@ -1067,11 +1276,8 @@ function convertirPartido(
 
   const equipoFbibId =
     texto(equipo?.id_equipo_fbib) ??
-
     equipoCombinado?.idEquipoFbib ??
-
     datosEquipoClub.id ??
-
     "";
 
   const rivalFbibId =
@@ -1083,16 +1289,12 @@ function convertirPartido(
 
   const nombreEquipo =
     texto(equipo?.nombre) ??
-
     texto(equipoCombinado?.nombre) ??
-
     texto(datosEquipoClub.nombre) ??
-
     "C.B. Andratx";
 
   const nombreRival =
     texto(datosEquipoRival.nombre) ??
-
     "Rival pendiente";
 
   // --------------------------------------------------
@@ -1103,7 +1305,7 @@ function convertirPartido(
     Boolean(
       rivalFbibId &&
       equipos.some(
-        (elemento) =>
+        elemento =>
           elemento.idEquipoFbib === rivalFbibId,
       ),
     );
@@ -1114,9 +1316,7 @@ function convertirPartido(
   const logoRival =
     obtenerEscudoRival(
       rivalFbibId,
-
       datosEquipoRival.escudo,
-
       rivalEsDelClub,
     );
 
@@ -1125,14 +1325,14 @@ function convertirPartido(
   // --------------------------------------------------
 
   /*
-   * Mantenemos el criterio utilizado
-   * por el sistema de publicaciones:
+   * Mantener el criterio original
+   * del sistema de publicaciones.
    *
    * La instalación determina si el
    * partido se considera en casa.
    *
-   * Cuando no se conoce, utilizamos
-   * la posición real del equipo.
+   * Si no se conoce, se utiliza la
+   * posición real del equipo.
    */
 
   const local =
@@ -1156,9 +1356,7 @@ function convertirPartido(
   const categoria =
     obtenerCategoriaEquipo(
       partido,
-
       equipo,
-
       equipoCombinado,
     );
 
@@ -1169,7 +1367,6 @@ function convertirPartido(
 
   const competicion =
     texto(partido.competicion) ??
-
     (
       /\b(lliga|liga|copa|competicion)\b/.test(
         normalizarTexto(partido.categoria),
@@ -1183,30 +1380,14 @@ function convertirPartido(
 
   const jornada =
     texto(partido.jornadaTexto) ??
-
     texto(partido.jornada);
 
   // --------------------------------------------------
   // INSTALACIÓN Y DIRECCIÓN
   // --------------------------------------------------
 
-  const campo =
-    obtenerInstalacion(
-      partido,
-    );
-
-  const localidad =
-    obtenerLocalidad(
-      partido,
-    );
-
-  const direccion =
-    obtenerDireccion(
-      partido,
-    );
-
-  const codigoPostal =
-    obtenerCodigoPostal(
+  const ubicacion =
+    obtenerDatosUbicacion(
       partido,
     );
 
@@ -1233,12 +1414,9 @@ function convertirPartido(
 
   const identificador =
     idPartidoFbib ??
-
     idRegistro ??
-
     partido.id.replace(
       /^(fbib|cba)-/,
-
       "",
     );
 
@@ -1247,7 +1425,8 @@ function convertirPartido(
   // --------------------------------------------------
 
   return {
-    id: identificador,
+    id:
+      identificador,
 
     origen:
       partido.origen,
@@ -1255,14 +1434,6 @@ function convertirPartido(
     idRegistro,
 
     idPartidoFbib,
-
-    /*
-     * Compatibilidad con el tipo de
-     * importación original.
-     *
-     * El controlador distingue el
-     * origen FBIB del origen CBA.
-     */
 
     partidoFbibId:
       idPartidoFbib ??
@@ -1305,24 +1476,30 @@ function convertirPartido(
         partido.hora,
       ),
 
-    campo,
+    // Ubicación normalizada.
+
+    campo:
+      ubicacion.campo,
 
     pabellon:
-      campo ||
-      null,
+      ubicacion.pabellon,
 
     municipio:
-      localidad,
+      ubicacion.municipio,
 
-    direccion,
+    direccion:
+      ubicacion.direccion,
 
-    localidad,
+    localidad:
+      ubicacion.localidad,
 
-    codigoPostal,
+    codigoPostal:
+      ubicacion.codigoPostal,
 
     local,
 
-    equipacion: null,
+    equipacion:
+      null,
 
     estadoPartido,
   };
@@ -1345,13 +1522,11 @@ function eliminarDuplicados(
     const clave =
       partido.origen === "fbib"
         ? `fbib-${partido.idPartidoFbib ?? partido.id}`
-
         : `cba-${partido.idRegistro ?? partido.id}`;
 
     if (!encontrados.has(clave)) {
       encontrados.set(
         clave,
-
         partido,
       );
     }
@@ -1384,7 +1559,6 @@ function ordenarPartidos(
 
         primero.nombreEquipo.localeCompare(
           segundo.nombreEquipo,
-
           "es",
         )
       );
@@ -1413,7 +1587,6 @@ export async function obtenerPartidosPeriodoPublicacion(
 
   if (
     !esFechaIsoValida(inicio) ||
-
     !esFechaIsoValida(fin)
   ) {
     throw new ErrorObtenerPartidosPeriodoPublicacion(
@@ -1439,7 +1612,6 @@ export async function obtenerPartidosPeriodoPublicacion(
     const resultado =
       await obtenerPartidosCombinados({
         inicio,
-
         fin,
       });
 
@@ -1465,12 +1637,10 @@ export async function obtenerPartidosPeriodoPublicacion(
     const partidos =
       resultado.partidos
         .map(
-          (partido) =>
+          partido =>
             convertirPartido(
               partido,
-
               resultado.equipos,
-
               datosEquipos,
             ),
         )
@@ -1487,7 +1657,7 @@ export async function obtenerPartidosPeriodoPublicacion(
 
     const partidosPeriodo =
       partidos.filter(
-        (partido) =>
+        partido =>
           partido.fecha >= inicio &&
           partido.fecha <= fin,
       );

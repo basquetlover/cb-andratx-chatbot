@@ -56,6 +56,24 @@ export interface FilaPublicacionPartidos {
 }
 
 // ======================================================
+// TIPOS INTERNOS
+// ======================================================
+
+interface UbicacionNormalizada {
+  campo: string;
+
+  pabellon: string | null;
+
+  municipio: string | null;
+
+  localidad: string | null;
+
+  direccion: string | null;
+
+  codigoPostal: string | null;
+}
+
+// ======================================================
 // CONFIGURACIÓN
 // ======================================================
 
@@ -183,6 +201,42 @@ function convertirEntero(
 }
 
 // ======================================================
+// NORMALIZACIÓN DE TEXTOS
+// ======================================================
+
+function normalizarTextoUbicacion(
+  valor: unknown,
+): string | null {
+  if (
+    typeof valor !== "string" &&
+    typeof valor !== "number"
+  ) {
+    return null;
+  }
+
+  return (
+    String(valor)
+      .normalize("NFC")
+      .replace(/\s+/g, " ")
+      .trim() ||
+    null
+  );
+}
+
+function normalizarComparacion(
+  valor: unknown,
+): string {
+  return (
+    normalizarTextoUbicacion(valor) ?? ""
+  )
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+// ======================================================
 // FECHAS Y HORAS
 // ======================================================
 
@@ -224,15 +278,24 @@ function convertirHora(
     return null;
   }
 
-  const coincidencia = hora.match(
-    /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/,
-  );
+  /*
+   * Utilizar el mismo formato de hora
+   * que el servicio de importación.
+   */
+
+  const coincidencia =
+    hora.match(
+      /^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/,
+    );
 
   if (!coincidencia) {
     return null;
   }
 
-  return `${coincidencia[1]}:${coincidencia[2]}`;
+  return (
+    `${coincidencia[1].padStart(2, "0")}:` +
+    coincidencia[2]
+  );
 }
 
 function convertirFechaHora(
@@ -354,8 +417,6 @@ function convertirFondo(
   const fondo =
     convertirTextoNullable(valor);
 
-  // Sustituir el fondo predeterminado antiguo.
-
   if (
     !fondo ||
     fondo === "/img/fondo.png"
@@ -364,6 +425,316 @@ function convertirFondo(
   }
 
   return fondo;
+}
+
+// ======================================================
+// NORMALIZAR LOCALIDAD
+// ======================================================
+
+function normalizarLocalidad(
+  valor: unknown,
+): string | null {
+  const localidad =
+    normalizarTextoUbicacion(
+      valor,
+    );
+
+  if (!localidad) {
+    return null;
+  }
+
+  const resultado =
+    localidad
+      .replace(
+        /^\d{5}(?=$|[\s,·-])[\s,·-]*/,
+        "",
+      )
+      .replace(/\s+/g, " ")
+      .trim();
+
+  return resultado || null;
+}
+
+// ======================================================
+// COMPARAR LOCALIDADES
+// ======================================================
+
+function compararLocalidades(
+  primera: unknown,
+  segunda: unknown,
+): boolean {
+  const primeraNormalizada =
+    normalizarComparacion(
+      normalizarLocalidad(primera),
+    );
+
+  const segundaNormalizada =
+    normalizarComparacion(
+      normalizarLocalidad(segunda),
+    );
+
+  return (
+    primeraNormalizada.length > 0 &&
+    segundaNormalizada.length > 0 &&
+    primeraNormalizada ===
+      segundaNormalizada
+  );
+}
+
+// ======================================================
+// NORMALIZAR NOMBRE DE LA INSTALACIÓN
+// ======================================================
+
+function normalizarInstalacion(
+  valor: unknown,
+
+  localidad: string | null,
+): string | null {
+  const instalacion =
+    normalizarTextoUbicacion(
+      valor,
+    );
+
+  if (!instalacion) {
+    return null;
+  }
+
+  const partes =
+    instalacion
+      .split("·")
+      .map(
+        parte =>
+          parte.trim(),
+      )
+      .filter(Boolean);
+
+  /*
+   * Eliminar únicamente localidades
+   * repetidas al final de la instalación.
+   *
+   * Ejemplo:
+   *
+   * Palau Municipal · Andratx
+   * Palau Municipal
+   *
+   * Ambos representan la misma instalación.
+   */
+
+  while (
+    partes.length > 1 &&
+    localidad
+  ) {
+    const ultimaParte =
+      partes[partes.length - 1];
+
+    if (
+      !compararLocalidades(
+        ultimaParte,
+        localidad,
+      )
+    ) {
+      break;
+    }
+
+    partes.pop();
+  }
+
+  return (
+    partes.join(" · ").trim() ||
+    null
+  );
+}
+
+// ======================================================
+// NORMALIZAR CÓDIGO POSTAL
+// ======================================================
+
+function normalizarCodigoPostal(
+  valor: Record<string, unknown>,
+): string | null {
+  const codigoPostal =
+    normalizarTextoUbicacion(
+      valor.codigoPostal,
+    );
+
+  if (codigoPostal) {
+    if (
+      /^\d{4,5}$/.test(
+        codigoPostal,
+      )
+    ) {
+      return codigoPostal.padStart(
+        5,
+        "0",
+      );
+    }
+
+    const coincidencia =
+      codigoPostal.match(
+        /\b\d{5}\b/,
+      );
+
+    if (coincidencia) {
+      return coincidencia[0];
+    }
+  }
+
+  const localidades = [
+    valor.localidad,
+
+    valor.municipio,
+  ];
+
+  for (const localidad of localidades) {
+    const texto =
+      normalizarTextoUbicacion(
+        localidad,
+      ) ?? "";
+
+    const coincidencia =
+      texto.match(
+        /^\d{5}(?=$|[\s,·-])/,
+      );
+
+    if (coincidencia) {
+      return coincidencia[0];
+    }
+  }
+
+  const direccion =
+    normalizarTextoUbicacion(
+      valor.direccion,
+    ) ?? "";
+
+  return (
+    direccion.match(
+      /\b\d{5}\b/,
+    )?.[0] ??
+    null
+  );
+}
+
+// ======================================================
+// NORMALIZAR UBICACIÓN COMPLETA
+// ======================================================
+
+function convertirUbicacion(
+  valor: Record<string, unknown>,
+): UbicacionNormalizada {
+  /*
+   * Utilizar exactamente el mismo
+   * proceso para los datos actuales
+   * y para los datos originales.
+   *
+   * Anteriormente ambos podían
+   * recuperarse con formatos distintos.
+   */
+
+  const localidad =
+    normalizarLocalidad(
+      valor.localidad,
+    ) ??
+    normalizarLocalidad(
+      valor.municipio,
+    );
+
+  // Mantener la prioridad del pabellón,
+  // tal como se muestra en el diseño.
+
+  const pabellon =
+    normalizarInstalacion(
+      valor.pabellon,
+
+      localidad,
+    );
+
+  const campo =
+    normalizarInstalacion(
+      valor.campo,
+
+      localidad,
+    );
+
+  let instalacion =
+    pabellon ??
+    campo ??
+    "";
+
+  /*
+   * Si el pabellón solo contiene
+   * la localidad, utilizar el campo
+   * cuando aporte una instalación real.
+   */
+
+  if (
+    localidad &&
+    compararLocalidades(
+      instalacion,
+      localidad,
+    ) &&
+    campo &&
+    !compararLocalidades(
+      campo,
+      localidad,
+    )
+  ) {
+    instalacion = campo;
+  }
+
+  /*
+   * La localidad no debe aparecer
+   * duplicada como instalación.
+   */
+
+  if (
+    localidad &&
+    compararLocalidades(
+      instalacion,
+      localidad,
+    )
+  ) {
+    instalacion = "";
+  }
+
+  const direccion =
+    normalizarTextoUbicacion(
+      valor.direccion,
+    );
+
+  const codigoPostal =
+    normalizarCodigoPostal(
+      valor,
+    );
+
+  return {
+    /*
+     * Ambos campos representan
+     * el nombre de la instalación.
+     *
+     * Conservamos las dos propiedades
+     * por compatibilidad con el editor.
+     */
+
+    campo:
+      instalacion,
+
+    pabellon:
+      instalacion || null,
+
+    /*
+     * Municipio y localidad también
+     * deben compartir el mismo valor.
+     */
+
+    municipio:
+      localidad,
+
+    localidad,
+
+    direccion,
+
+    codigoPostal,
+  };
 }
 
 // ======================================================
@@ -377,57 +748,86 @@ function convertirDatosOriginales(
     return null;
   }
 
+  const ubicacion =
+    convertirUbicacion(
+      valor,
+    );
+
   return {
     fecha:
-      convertirFecha(valor.fecha),
+      convertirFecha(
+        valor.fecha,
+      ),
 
     hora:
-      convertirHora(valor.hora),
+      convertirHora(
+        valor.hora,
+      ),
 
     nombreEquipo:
-      convertirTexto(valor.nombreEquipo),
+      convertirTexto(
+        valor.nombreEquipo,
+      ),
 
     nombreRival:
-      convertirTexto(valor.nombreRival),
+      convertirTexto(
+        valor.nombreRival,
+      ),
 
     categoria:
-      convertirTextoNullable(valor.categoria),
+      convertirTextoNullable(
+        valor.categoria,
+      ),
 
     competicion:
-      convertirTextoNullable(valor.competicion),
+      convertirTextoNullable(
+        valor.competicion,
+      ),
 
     nivel:
-      convertirTextoNullable(valor.nivel),
+      convertirTextoNullable(
+        valor.nivel,
+      ),
 
     grupo:
-      convertirTextoNullable(valor.grupo),
+      convertirTextoNullable(
+        valor.grupo,
+      ),
 
     jornada:
-      convertirTextoNullable(valor.jornada),
+      convertirTextoNullable(
+        valor.jornada,
+      ),
+
+    // Ubicación normalizada.
 
     campo:
-      convertirTexto(valor.campo),
+      ubicacion.campo,
 
     pabellon:
-      convertirTextoNullable(valor.pabellon),
+      ubicacion.pabellon,
 
     municipio:
-      convertirTextoNullable(valor.municipio),
+      ubicacion.municipio,
 
     direccion:
-      convertirTextoNullable(valor.direccion),
+      ubicacion.direccion,
 
     localidad:
-      convertirTextoNullable(valor.localidad),
+      ubicacion.localidad,
 
     codigoPostal:
-      convertirTextoNullable(valor.codigoPostal),
+      ubicacion.codigoPostal,
 
     equipacion:
-      convertirTextoNullable(valor.equipacion),
+      convertirTextoNullable(
+        valor.equipacion,
+      ),
 
     local:
-      convertirBooleanoNullable(valor.local),
+      convertirBooleanoNullable(
+        valor.local,
+      ),
   };
 }
 
@@ -451,10 +851,34 @@ function convertirCamposModificados(
     ) as CampoModificadoPartido;
 
     if (
-      CAMPOS_MODIFICABLES.has(campo)
+      !CAMPOS_MODIFICABLES.has(campo)
     ) {
-      campos.add(campo);
+      continue;
     }
+
+    /*
+     * Evitar duplicar avisos relativos
+     * a una misma instalación.
+     */
+
+    if (campo === "pabellon") {
+      campos.add("campo");
+
+      continue;
+    }
+
+    /*
+     * Municipio y localidad representan
+     * el mismo dato en las publicaciones.
+     */
+
+    if (campo === "municipio") {
+      campos.add("localidad");
+
+      continue;
+    }
+
+    campos.add(campo);
   }
 
   return [...campos];
@@ -480,13 +904,17 @@ function convertirPartido(
   }
 
   const origen =
-    convertirOrigenPartido(valor.origen);
+    convertirOrigenPartido(
+      valor.origen,
+    );
 
   const estado =
-    convertirEstadoPartido(valor.estado);
+    convertirEstadoPartido(
+      valor.estado,
+    );
 
-  // Las publicaciones antiguas pueden incluir
-  // equipos que descansan. Ya no deben aparecer.
+  // Las publicaciones antiguas pueden
+  // incluir equipos que descansan.
 
   if (estado === "descansa") {
     return null;
@@ -561,30 +989,22 @@ function convertirPartido(
     );
 
   // ====================================================
-  // UBICACIÓN
+  // UBICACIÓN NORMALIZADA
   // ====================================================
 
-  const campo =
-    convertirTexto(valor.campo);
+  /*
+   * No depende de si el partido
+   * se juega en casa o fuera.
+   *
+   * El campo y el pabellón deben
+   * recuperarse de la misma manera
+   * en todos los partidos.
+   */
 
-  const pabellon =
-    convertirTextoNullable(
-      valor.pabellon,
-    ) ?? (
-      local === true
-        ? campo || null
-        : null
+  const ubicacion =
+    convertirUbicacion(
+      valor,
     );
-
-  const municipio =
-    convertirTextoNullable(
-      valor.municipio,
-    );
-
-  const localidad =
-    convertirTextoNullable(
-      valor.localidad,
-    ) ?? municipio;
 
   // ====================================================
   // MODIFICACIONES ANTERIORES
@@ -595,6 +1015,15 @@ function convertirPartido(
       valor.datosOriginales,
     );
 
+  /*
+   * Conservamos las modificaciones
+   * históricas almacenadas.
+   *
+   * Solo agrupamos los campos
+   * equivalentes para evitar
+   * mostrar avisos duplicados.
+   */
+
   const camposModificados =
     convertirCamposModificados(
       valor.camposModificados,
@@ -603,6 +1032,7 @@ function convertirPartido(
   const mostrarMarcaEstado =
     convertirBooleano(
       valor.mostrarMarcaEstado,
+
       estado !== "partido",
     );
 
@@ -626,12 +1056,15 @@ function convertirPartido(
       ),
 
     origen,
+
     estado,
 
     // Identificadores
 
     partidoFbibId,
+
     idPartidoFbib,
+
     idRegistro,
 
     equipoId:
@@ -665,9 +1098,11 @@ function convertirPartido(
     // Escudos
 
     imagenEquipo,
+
     logoRival,
 
     escudoEquipoLocal,
+
     escudoEquipoVisitante,
 
     // Competición
@@ -718,27 +1153,32 @@ function convertirPartido(
 
     // Instalación
 
-    campo,
-    pabellon,
-    municipio,
-    localidad,
+    campo:
+      ubicacion.campo,
+
+    pabellon:
+      ubicacion.pabellon,
+
+    municipio:
+      ubicacion.municipio,
+
+    localidad:
+      ubicacion.localidad,
 
     direccion:
-      convertirTextoNullable(
-        valor.direccion,
-      ),
+      ubicacion.direccion,
 
     codigoPostal:
-      convertirTextoNullable(
-        valor.codigoPostal,
-      ),
+      ubicacion.codigoPostal,
 
     local,
 
     // Modificaciones
 
     datosOriginales,
+
     camposModificados,
+
     mostrarMarcaEstado,
 
     ultimaModificacion:
@@ -811,6 +1251,7 @@ export function convertirPartidosPublicacion(
         const partido =
           convertirPartido(
             elemento,
+
             indice,
           );
 
@@ -911,8 +1352,10 @@ export function convertirFilaPublicacionPartidos(
     nombre:
       convertirTexto(
         fila.nombre,
+
         generarNombrePublicacion(
           fila.fecha_inicio,
+
           fila.fecha_fin,
         ),
       ),
@@ -920,6 +1363,7 @@ export function convertirFilaPublicacionPartidos(
     titulo:
       convertirTexto(
         fila.titulo,
+
         tituloPredeterminado,
       ),
 
@@ -944,10 +1388,9 @@ export function convertirFilaPublicacionPartidos(
     partidos,
 
     /*
-     * Nueva configuración promocional.
-     *
-     * La selección se recupera tal
-     * como quedó almacenada en el proyecto.
+     * La configuración promocional
+     * se recupera tal como quedó
+     * almacenada en el proyecto.
      */
 
     promocion,
@@ -996,7 +1439,7 @@ export function convertirResumenPublicacionPartidos(
 
   const partidosVisibles =
     publicacion.partidos.filter(
-      (partido) =>
+      partido =>
         partido.visible,
     );
 
@@ -1005,25 +1448,25 @@ export function convertirResumenPublicacionPartidos(
 
   const totalCancelados =
     partidosVisibles.filter(
-      (partido) =>
+      partido =>
         partido.estado === "cancelado",
     ).length;
 
   const totalModificados =
     partidosVisibles.filter(
-      (partido) =>
+      partido =>
         partido.estado === "modificado",
     ).length;
 
   const totalAplazados =
     partidosVisibles.filter(
-      (partido) =>
+      partido =>
         partido.estado === "aplazado",
     ).length;
 
   const totalOcultos =
     publicacion.partidos.filter(
-      (partido) =>
+      partido =>
         !partido.visible,
     ).length;
 
@@ -1036,10 +1479,8 @@ export function convertirResumenPublicacionPartidos(
    * contenido promocional se ha
    * seleccionado en cada proyecto.
    *
-   * Esto no significa necesariamente
-   * que la promoción aparezca en la
-   * imagen, ya que dependerá del
-   * espacio disponible.
+   * Su aparición en la imagen
+   * depende del espacio disponible.
    */
 
   const promocionSeleccionada =
@@ -1085,9 +1526,7 @@ export function convertirResumenPublicacionPartidos(
     totalOcultos,
 
     /*
-     * Siempre se genera una única imagen,
-     * independientemente de los partidos
-     * y del contenido promocional.
+     * Siempre se genera una única imagen.
      */
 
     totalPaginas:

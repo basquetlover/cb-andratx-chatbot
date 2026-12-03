@@ -59,9 +59,50 @@ const INPUT = "w-full rounded-xl border border-outline-variant bg-surface-contai
 function texto(valor: unknown): string | null {
   return typeof valor === "string" || typeof valor === "number" ? String(valor).trim() || null : null;
 }
+// Comparar datos por su contenido, no por diferencias de presentación.
+function normalizarComparacion(valor: unknown): string | boolean | null {
+  if (typeof valor === "boolean") return valor;
+  if (typeof valor !== "string" && typeof valor !== "number") return null;
+  return String(valor).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().trim().replace(/\s+/g, " ") || null;
+}
 function igual(a: unknown, b: unknown): boolean {
-  const normalizar = (v: unknown) => typeof v === "boolean" ? v : typeof v === "string" ? v.trim().replace(/\s+/g, " ") || null : null;
-  return normalizar(a) === normalizar(b);
+  return normalizarComparacion(a) === normalizarComparacion(b);
+}
+function normalizarHoraComparacion(valor: string | null): string | null {
+  const hora = texto(valor);
+  const partes = hora?.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  return partes ? `${partes[1].padStart(2, "0")}:${partes[2]}` : hora;
+}
+function localidadComparacion(datos: DatosOriginalesPartidoPublicacion): string | null {
+  return (texto(datos.localidad) ?? texto(datos.municipio))?.replace(/^\d{5}\s+/, "").trim() || null;
+}
+function instalacionComparacion(datos: DatosOriginalesPartidoPublicacion, localidadAlternativa: string | null = null): string | null {
+  const nombre = texto(datos.pabellon) ?? texto(datos.campo);
+  if (!nombre) return null;
+  const partes = nombre.split("·").map(p => p.trim()).filter(Boolean);
+  const localidad = localidadComparacion(datos) ?? localidadAlternativa;
+  if (localidad && partes.length > 1 && igual(partes[partes.length - 1].replace(/^\d{5}\s+/, ""), localidad)) partes.pop();
+  return partes.join(" · ");
+}
+function valorComparable(datos: DatosOriginalesPartidoPublicacion, campo: CampoModificadoPartido, localidadAlternativa: string | null = null) {
+  if (campo === "campo" || campo === "pabellon") return instalacionComparacion(datos, localidadAlternativa);
+  if (campo === "localidad" || campo === "municipio") return localidadComparacion(datos);
+  if (campo === "hora") return normalizarHoraComparacion(datos.hora);
+  return datos[campo];
+}
+function aplicarDato(datos: DatosOriginalesPartidoPublicacion, campo: CampoModificadoPartido, origen: DatosOriginalesPartidoPublicacion) {
+  if (campo === "campo") {
+    const instalacion = instalacionComparacion(origen) ?? "";
+    datos.campo = instalacion;
+    datos.pabellon = instalacion || null;
+  } else if (campo === "localidad") {
+    const localidad = localidadComparacion(origen);
+    datos.localidad = localidad;
+    datos.municipio = localidad;
+  } else {
+    Object.assign(datos, { [campo]: origen[campo] });
+  }
 }
 function fechaVisible(fecha: string): string {
   return fecha.split("-").reverse().join("/");
@@ -158,19 +199,39 @@ function combinar(guardados: PartidoPublicacion[], recibidos: PartidoPeriodoFbib
     const nuevaReferencia = { ...anterior };
     const cambios = new Set(guardado.camposModificados ?? []);
     let importante = false, actualizado = false, conflicto = false;
+    // Los alias de una misma instalación o población se comparan una sola vez.
+    // Conservamos los valores visibles cuando solo cambia su formato.
     for (const campo of CAMPOS) {
-      const valor = origen[campo];
-      if (valor === null || valor === "") continue;
-      Object.assign(nuevaReferencia, { [campo]: valor });
-      if (!igual(actual[campo], anterior[campo])) {
-        if (!igual(anterior[campo], valor) && !igual(actual[campo], valor)) {
-          resumen.conflictos.push(`${guardado.nombreEquipo}: ${campo}`); conflicto = true;
+      if (campo === "pabellon" || campo === "municipio") continue;
+      const localidadOrigen = localidadComparacion(origen);
+      const localidadAnterior = localidadComparacion(anterior);
+      const valor = valorComparable(origen, campo, localidadAnterior);
+      const valorActual = valorComparable(actual, campo, localidadOrigen);
+      const valorAnterior = valorComparable(anterior, campo, localidadOrigen);
+      if (normalizarComparacion(valor) === null) continue;
+
+      const coincideActual = igual(valorActual, valor);
+      const coincideAnterior = igual(valorAnterior, valor);
+      // Actualizar la referencia solo si la fuente ha cambiado de verdad.
+      if (!coincideAnterior) aplicarDato(nuevaReferencia, campo, origen);
+      if (coincideActual) continue;
+
+      // Una edición manual no se sobrescribe al sincronizar.
+      if (!igual(valorActual, valorAnterior)) {
+        if (!coincideAnterior) {
+          resumen.conflictos.push(`${guardado.nombreEquipo}: ${campo}`);
+          conflicto = true;
         }
         continue;
       }
-      if (igual(actual[campo], valor)) continue;
-      Object.assign(finales, { [campo]: valor }); actualizado = true;
-      if (actual[campo] !== null && actual[campo] !== "" && IMPORTANTES.has(campo)) { cambios.add(campo); importante = true; }
+
+      aplicarDato(finales, campo, origen);
+      actualizado = true;
+      // Completar información que antes no existía no es una modificación.
+      if (normalizarComparacion(valorActual) !== null && IMPORTANTES.has(campo)) {
+        cambios.add(campo);
+        importante = true;
+      }
     }
     let estado = guardado.estado;
     if (estado !== "cancelado") {

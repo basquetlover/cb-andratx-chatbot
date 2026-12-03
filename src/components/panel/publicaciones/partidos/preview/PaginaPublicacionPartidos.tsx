@@ -1,6 +1,8 @@
 
 import {
   forwardRef,
+  useEffect,
+  useRef,
   useState,
   type CSSProperties,
   type ReactNode,
@@ -166,6 +168,8 @@ const TEXTOS = {
 
     informacionWeb: "Tota la informació a",
 
+    fuenteDatos: "Dades segons la",
+
     sinPartidos: "No hi ha partits per mostrar",
 
     dias: [
@@ -199,6 +203,8 @@ const TEXTOS = {
     mensajePie: "¡Os esperamos!",
 
     informacionWeb: "Toda la información en",
+
+    fuenteDatos: "Datos según la",
 
     sinPartidos: "No hay partidos para mostrar",
 
@@ -921,7 +927,9 @@ function CabeceraPublicacion({ titulo, idioma }: { titulo: string; idioma: Idiom
   return (
     <header style={{ position: "absolute", top: 0, left: 0, width: ANCHO_PUBLICACION, height: ALTO_CABECERA_DECORATIVA, overflow: "hidden", zIndex: 0, pointerEvents: "none" }}>
       <CapaImagen src={IMAGENES.cabecera} estilo={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center top", zIndex: 1 }} />
-      <CapaImagen src={IMAGENES.escudoClub} alt="Club Bàsquet Andratx" estilo={{ position: "absolute", top: 18, left: 24, width: 156, height: 156, objectFit: "contain", zIndex: 4, filter: "drop-shadow(0 3px 6px rgba(0,0,0,.22))" }} />
+      <div style={{ position: "absolute", top: 18, left: 24, width: 156, height: 156, zIndex: 4, filter: "drop-shadow(0 3px 6px rgba(0,0,0,.22))" }}>
+        <EscudoEquipo urls={[IMAGENES.escudoClub]} nombre="Club Bàsquet Andratx" tamano={156} />
+      </div>
       <div style={{ position: "absolute", top: 18, left: 260, width: 520, height: 160, zIndex: 5, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", textAlign: "center", transform: "rotate(-2deg)", fontFamily: TIPOGRAFIAS.titular, fontStyle: "italic", fontWeight: 900, textTransform: "uppercase" }}>
         <div style={{ width: "100%", color: COLORES.blanco, fontSize: normal ? (idioma === "es" ? 88 : 94) : calcularTamanoTexto(personalizado, 80, 34, 12), lineHeight: .96, letterSpacing: .3, textShadow: "0 3px 3px rgba(0,0,0,.18)", ...estiloTextoLimitado(normal ? 1 : 3) }}>{normal ? textos.tituloPrincipal : personalizado}</div>
         {normal && <div style={{ width: "100%", marginTop: 6, color: COLORES.amarillo, fontSize: 56, lineHeight: 1.01, whiteSpace: "nowrap", textShadow: "0 2px 2px rgba(0,0,0,.1)" }}>{textos.tituloSecundario}</div>}
@@ -930,99 +938,145 @@ function CabeceraPublicacion({ titulo, idioma }: { titulo: string; idioma: Idiom
   );
 }
 
+// ======================================================
+// ESCUDOS Y ALTERNATIVA GRÁFICA
+// ======================================================
+
+const TIEMPO_MAXIMO_ESCUDO = 4000;
+
+function obtenerInicialClub(nombre: string): string {
+  const limpio = normalizarTexto(nombre);
+
+  // Evitar que todos los clubes con el prefijo CB tengan la misma inicial.
+  const sinPrefijo = limpio.replace(
+    /^(?:club\s+(?:de\s+)?(?:b[aàá]squet|baloncesto)|(?:c\s*\.?\s*b\.?|b\s*\.?\s*c\.?))[\s.:–—-]+/iu,
+    "",
+  ).trim();
+
+  return ((sinPrefijo || limpio).match(/\p{L}/u)?.[0] ?? "?")
+    .toLocaleUpperCase("es");
+}
+
 function EscudoEquipo({
   urls,
   nombre,
+  tamano = TAMANO_ESCUDOS,
 }: {
   urls: string[];
   nombre: string;
+  tamano?: number;
 }) {
-  const [indiceImagen, setIndiceImagen] =
-    useState(0);
+  const [estado, setEstado] = useState({ indice: 0, cargada: false });
+  const imagenRef = useRef<HTMLImageElement>(null);
 
-  const url =
-    urls[indiceImagen] ?? null;
+  const indice = estado.indice;
+  const url = urls[indice] ?? null;
+  const cargada = Boolean(url) && estado.cargada;
+  const inicial = obtenerInicialClub(nombre);
+  const tamanoAlternativo = Math.round(tamano * 64 / TAMANO_ESCUDOS);
+
+  // Si una imagen tarda demasiado, probar la siguiente URL. Si no queda
+  // ninguna, conservar la inicial. Con un máximo de tres URLs, el límite
+  // habitual es de 12 segundos, inferior al de la exportación del cartel.
+  useEffect(() => {
+    if (!url || cargada) return;
+
+    function comprobarImagen() {
+      const imagen = imagenRef.current;
+      setEstado(actual => {
+        if (actual.indice !== indice || actual.cargada) return actual;
+        if (imagen?.complete && imagen.naturalWidth > 0 && imagen.naturalHeight > 0) {
+          return { indice, cargada: true };
+        }
+        return { indice: indice + 1, cargada: false };
+      });
+    }
+
+    // También cubre imágenes que ya terminaron de cargar desde la caché.
+    if (imagenRef.current?.complete) {
+      comprobarImagen();
+      return;
+    }
+
+    const temporizador = window.setTimeout(comprobarImagen, TIEMPO_MAXIMO_ESCUDO);
+    return () => window.clearTimeout(temporizador);
+  }, [url, indice, cargada]);
 
   return (
     <div
+      data-escudo-equipo="true"
       style={{
-        width: TAMANO_ESCUDOS,
-
-        height: TAMANO_ESCUDOS,
-
+        position: "relative",
+        width: tamano,
+        height: tamano,
         flexShrink: 0,
-
         display: "flex",
-
         justifyContent: "center",
-
         alignItems: "center",
+        overflow: "hidden",
       }}
     >
-      {url ? (
+      {/* La inicial aparece desde el primer momento, incluso durante la carga. */}
+      <div
+        role="img"
+        aria-label={`Inicial de ${nombre}`}
+        aria-hidden={cargada}
+        data-escudo-alternativo="true"
+        style={{
+          width: tamanoAlternativo,
+          height: tamanoAlternativo,
+          borderRadius: Math.round(tamanoAlternativo * 9 / 64),
+          backgroundColor: "#edf0f4",
+          color: COLORES.azulOscuro,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontFamily: TIPOGRAFIAS.principal,
+          fontSize: Math.round(tamano * 30 / TAMANO_ESCUDOS),
+          fontWeight: 900,
+          lineHeight: 1,
+          visibility: cargada ? "hidden" : "visible",
+        }}
+      >
+        {inicial}
+      </div>
+
+      {url && (
         <img
           key={url}
+          ref={imagenRef}
           src={url}
           alt={`Escudo de ${nombre}`}
+          aria-hidden={!cargada}
           loading="eager"
           draggable={false}
-
-          /*
-           * Las imágenes internas utilizan
-           * las cookies de sesión del navegador.
-           *
-           * No forzamos crossOrigin para evitar
-           * rechazos innecesarios en las imágenes
-           * externas durante la previsualización.
-           */
-
-          onError={() => {
-            setIndiceImagen(
-              (anterior) => anterior + 1,
-            );
+          onLoad={evento => {
+            const imagen = evento.currentTarget;
+            const valida = imagen.naturalWidth > 0 && imagen.naturalHeight > 0;
+            setEstado(actual => actual.indice !== indice
+              ? actual
+              : valida
+                ? { indice, cargada: true }
+                : { indice: indice + 1, cargada: false });
           }}
-
+          onError={evento => {
+            // Ocultar inmediatamente el elemento roto, sin esperar al render.
+            evento.currentTarget.style.visibility = "hidden";
+            setEstado(actual => actual.indice === indice
+              ? { indice: indice + 1, cargada: false }
+              : actual);
+          }}
           style={{
+            position: "absolute",
+            inset: 0,
             display: "block",
-
             width: "100%",
-
             height: "100%",
-
             objectFit: "contain",
+            // No mostrar ni el icono roto ni el texto alt durante la carga.
+            visibility: cargada ? "visible" : "hidden",
           }}
         />
-      ) : (
-        <div
-          style={{
-            width: 64,
-
-            height: 64,
-
-            borderRadius: 9,
-
-            backgroundColor: "#edf0f4",
-
-            color: COLORES.azulOscuro,
-
-            display: "flex",
-
-            alignItems: "center",
-
-            justifyContent: "center",
-
-            fontSize: 30,
-
-            fontWeight: 900,
-          }}
-        >
-          {
-            nombre
-              .trim()
-              .charAt(0)
-              .toUpperCase() || "?"
-          }
-        </div>
       )}
     </div>
   );
@@ -1187,8 +1241,15 @@ function InformacionPartido({ partido, idioma }: { partido: PartidoPublicacion; 
   const equipacion = normalizarTexto(partido.equipacion);
   const cFecha = colorCampo(partido, COLORES.azulTexto, "fecha");
   const cHora = colorCampo(partido, COLORES.azulTexto, "hora");
-  const cLugar = colorCampo(partido, COLORES.azulTexto, "campo", "pabellon", "municipio", "localidad");
-  const cDir = colorCampo(partido, COLORES.grisTexto, "direccion", "codigoPostal", "localidad");
+  // El nombre de la instalación y la dirección se resaltan por separado.
+  // Si no conocemos la instalación, la localidad ocupa su lugar.
+  const tieneInstalacion = Boolean(
+    normalizarTexto(partido.pabellon) || normalizarTexto(partido.campo),
+  );
+  const cLugar = tieneInstalacion
+    ? colorCampo(partido, COLORES.azulTexto, "campo", "pabellon")
+    : colorCampo(partido, COLORES.azulTexto, "municipio", "localidad");
+  const cDir = colorCampo(partido, COLORES.grisTexto, "direccion", "codigoPostal", "localidad", "municipio");
   return (
     <div style={{ position: "relative", minWidth: 0, height: "100%", padding: "10px 14px", boxSizing: "border-box", borderLeft: `1px solid ${COLORES.grisClaro}`, backgroundColor: COLORES.blanco, display: "flex", flexDirection: "column", justifyContent: "center", gap: 5, overflow: "hidden" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minWidth: 0 }}>
@@ -1550,6 +1611,11 @@ function PiePublicacion({ idioma }: { idioma: IdiomaPublicacionPartidos }) {
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(3,25,86,.32) 0%, rgba(3,25,86,.85) 45%, rgba(3,25,86,.93) 100%)", zIndex: 1 }} />
       <div style={{ position: "absolute", top: 4, left: 0, width: "100%", zIndex: 2, color: COLORES.amarillo, fontFamily: TIPOGRAFIAS.manuscrita, fontSize: 44, fontWeight: 800, fontStyle: "italic", lineHeight: 1.1, textAlign: "center", textShadow: "0 2px 4px rgba(0,0,0,.35)", transform: "rotate(-2deg)", whiteSpace: "nowrap" }}>{textos.mensajePie}</div>
       <div style={{ position: "absolute", top: 76, left: 0, width: "100%", zIndex: 2, color: COLORES.blanco, fontFamily: TIPOGRAFIAS.principal, fontSize: 18, fontWeight: 700, textAlign: "center", lineHeight: 1.2, textShadow: "0 1px 3px rgba(0,0,0,.5)" }}>{textos.informacionWeb}{" "}<span style={{ color: COLORES.amarillo, fontWeight: 900 }}>cbandratx.es</span></div>
+      <div style={{ position: "absolute", top: 100, left: 0, width: "100%", height: 22, zIndex: 2, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, color: COLORES.grisClaro, fontFamily: TIPOGRAFIAS.principal, fontSize: 14, fontWeight: 500, lineHeight: 1.2, textShadow: "0 1px 3px rgba(0,0,0,.5)", whiteSpace: "nowrap" }}>
+        <span>{textos.fuenteDatos}</span>
+        <CapaImagen src="/img/logo-fbib-footer.svg" estilo={{ width: 35, height: 20, flexShrink: 0, objectFit: "contain" }} />
+        <span></span>
+      </div>
       <div style={{ ...estiloHashtag, left: 22 }}>#sentimentblaugroc</div>
       <div style={{ ...estiloHashtag, right: 22, textAlign: "right" }}>#fentbasquetdesde1985</div>
     </footer>
