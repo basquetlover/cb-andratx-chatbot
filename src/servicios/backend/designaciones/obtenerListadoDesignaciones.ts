@@ -33,12 +33,6 @@ export interface EquipoDesignable {
 }
 
 export interface PartidoListadoDesignacion {
-  /**
-   * Partido guardado: UUID de Supabase.
-   *
-   * Partido FBIB todavía no guardado:
-   * "fbib:89116", por ejemplo.
-   */
   id: string;
 
   origen: OrigenPartidoDesignacion;
@@ -58,15 +52,15 @@ export interface PartidoListadoDesignacion {
   instalacionId: string | null;
   nombreInstalacion: string | null;
 
+  nombreCampoFbib: string | null;
+  codigoPostalFbib: string | null;
+
+  esEnCasa: boolean | null;
+
   estado: EstadoDesignacion;
   totalDesignados: number;
   totalRealizados: number;
 
-  /**
-   * Permite al editor distinguir entre un partido
-   * ya guardado y otro procedente directamente
-   * de FBIB.
-   */
   guardado: boolean;
   idPartidoFbib: string | null;
 }
@@ -132,9 +126,12 @@ interface FilaEquipo {
 
 interface FilaPartido {
   id: string;
+
   origen: string | null;
   numero_partido: string | null;
   id_partido_fbib: string | null;
+
+  equipo_id: string | null;
 
   fecha: string | null;
   hora: string | null;
@@ -156,6 +153,14 @@ interface FilaAsignacion {
   funcion_realizada: string | null;
 }
 
+interface FilaInstalacion {
+  id: string;
+  nombre: string | null;
+  nombre_corto: string | null;
+  direccion: string | null;
+  localidad: string | null;
+}
+
 interface PartidoFbibTemporal {
   idFbib: string;
 
@@ -170,8 +175,27 @@ interface PartidoFbibTemporal {
   jornada: string | null;
   competicion: string | null;
 
-  codigoPostal: string;
+  nombreCampo: string | null;
+  codigoPostal: string | null;
 }
+
+const COLUMNAS_PARTIDO = `
+  id,
+  origen,
+  numero_partido,
+  id_partido_fbib,
+  equipo_id,
+  fecha,
+  hora,
+  equipo_local,
+  equipo_visitante,
+  categoria,
+  grupo,
+  jornada,
+  competicion,
+  instalacion_id,
+  excluido
+`;
 
 // ======================================================
 // UTILIDADES
@@ -185,9 +209,7 @@ function texto(valor: unknown): string | null {
     return null;
   }
 
-  const limpio = String(valor).trim();
-
-  return limpio || null;
+  return String(valor).trim() || null;
 }
 
 function registro(
@@ -204,9 +226,7 @@ function registro(
   return valor as RegistroFbib;
 }
 
-function coleccion(
-  valor: unknown,
-): unknown[] {
+function coleccion(valor: unknown): unknown[] {
   if (Array.isArray(valor)) {
     return valor;
   }
@@ -236,6 +256,70 @@ function coleccion(
   }
 
   return [];
+}
+
+function normalizar(valor: unknown): string {
+  return (texto(valor) ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function normalizarCodigoPostal(
+  valor: unknown,
+): string | null {
+  const limpio = texto(valor)?.replace(/\s+/g, "");
+
+  if (!limpio || !/^\d{5}$/.test(limpio)) {
+    return null;
+  }
+
+  return limpio;
+}
+
+function perteneceAAndratx(
+  codigoPostal: string | null,
+): boolean | null {
+  if (!codigoPostal) {
+    return null;
+  }
+
+  return codigoPostal === CODIGO_POSTAL_ANDRATX;
+}
+
+function instalacionEnAndratx(
+  instalacion: FilaInstalacion,
+): boolean | null {
+  const codigoPostal =
+    texto(instalacion.direccion)
+      ?.match(/\b\d{5}\b/)?.[0] ?? null;
+
+  if (codigoPostal) {
+    return perteneceAAndratx(codigoPostal);
+  }
+
+  const localidad = normalizar(
+    instalacion.localidad,
+  );
+
+  if (localidad) {
+    return localidad.includes("andratx");
+  }
+
+  const nombre = normalizar(
+    `${instalacion.nombre ?? ""} ${
+      instalacion.nombre_corto ?? ""
+    }`,
+  );
+
+  if (
+    nombre.includes("andratx") ||
+    nombre.includes("vinyet")
+  ) {
+    return true;
+  }
+
+  return null;
 }
 
 // ======================================================
@@ -378,11 +462,17 @@ function obtenerFechaHoraFbib(
   const original = texto(valor);
 
   const coincidencia = original?.match(
-    /^(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2})/,
+    /^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?/,
   );
 
+  const fecha = coincidencia?.[1] ?? null;
+
   return {
-    fecha: coincidencia?.[1] ?? null,
+    fecha:
+      fecha && fechaValida(fecha)
+        ? fecha
+        : null,
+
     hora: coincidencia?.[2] ?? null,
   };
 }
@@ -416,6 +506,7 @@ async function obtenerTemporadaActiva(): Promise<{
 
   return {
     id: temporada.id,
+
     nombre:
       texto(temporada.nombre) ??
       "Temporada activa",
@@ -444,9 +535,11 @@ async function obtenerEquiposDesignables(
   return ((data ?? []) as FilaEquipo[]).map(
     (equipo) => ({
       id: equipo.id,
+
       nombre:
         texto(equipo.nombre) ??
         "Equipo sin nombre",
+
       idEquipoFbib:
         texto(equipo.id_equipo_fbib),
     }),
@@ -454,7 +547,64 @@ async function obtenerEquiposDesignables(
 }
 
 // ======================================================
-// CONSULTA FBIB SIN GUARDAR EN SUPABASE
+// CONVERSIÓN DE PARTIDOS FBIB
+// ======================================================
+
+function convertirPartidoFbib(
+  valor: unknown,
+): PartidoFbibTemporal | null {
+  const fila = registro(valor);
+
+  if (!fila) {
+    return null;
+  }
+
+  const idFbib = texto(fila.idMatch);
+
+  const { fecha, hora } =
+    obtenerFechaHoraFbib(fila.matchDay);
+
+  if (!idFbib || !fecha) {
+    return null;
+  }
+
+  return {
+    idFbib,
+    fecha,
+    hora,
+
+    equipoLocal:
+      texto(fila.nameLocalTeam) ??
+      "Equipo local",
+
+    equipoVisitante:
+      texto(fila.nameVisitorTeam) ??
+      "Equipo visitante",
+
+    categoria:
+      texto(fila.nameCategorySigned),
+
+    grupo:
+      texto(fila.nameGroup),
+
+    jornada:
+      texto(fila.numMatchDay),
+
+    competicion:
+      texto(fila.nameCompetition),
+
+    nombreCampo:
+      texto(fila.nameField),
+
+    codigoPostal:
+      normalizarCodigoPostal(
+        fila.postalCodeField,
+      ),
+  };
+}
+
+// ======================================================
+// CONSULTA FBIB
 // ======================================================
 
 async function consultarPartidosFbib(
@@ -508,7 +658,6 @@ async function consultarPartidosFbib(
   >();
 
   let consultasFallidas = 0;
-  let sinPostal = 0;
 
   for (const respuesta of respuestas) {
     if (respuesta.status === "rejected") {
@@ -525,21 +674,7 @@ async function consultarPartidosFbib(
     for (const valor of respuesta.value) {
       const fila = registro(valor);
 
-      if (!fila) continue;
-
-      const idFbib = texto(fila.idMatch);
-
-      const { fecha, hora } =
-        obtenerFechaHoraFbib(
-          fila.matchDay,
-        );
-
-      if (
-        !idFbib ||
-        !fecha ||
-        fecha < inicio ||
-        fecha > fin
-      ) {
+      if (!fila) {
         continue;
       }
 
@@ -551,76 +686,48 @@ async function consultarPartidosFbib(
         fila.idVisitorTeam,
       );
 
-      // Es suficiente con que participe uno
-      // de los equipos configurados como designables.
-      // NO exigimos que juegue como local.
+      // Admitimos todos los partidos de equipos
+      // designables, independientemente de la sede.
+
+      const participaEquipoDesignable =
+        (idLocal !== null &&
+          idsEquipos.has(idLocal)) ||
+        (idVisitante !== null &&
+          idsEquipos.has(idVisitante));
+
+      if (!participaEquipoDesignable) {
+        continue;
+      }
+
+      const partido =
+        convertirPartidoFbib(fila);
+
       if (
-        !(
-          (idLocal && idsEquipos.has(idLocal)) ||
-          (idVisitante &&
-            idsEquipos.has(idVisitante))
-        )
+        !partido ||
+        partido.fecha < inicio ||
+        partido.fecha > fin
       ) {
         continue;
       }
 
-      if (partidos.has(idFbib)) {
+      if (partidos.has(partido.idFbib)) {
         continue;
       }
 
-      const codigoPostal = texto(
-        fila.postalCodeField,
-      )?.replace(/\s+/g, "") ?? null;
+      // El código postal únicamente se utiliza
+      // para identificar si se juega en casa.
+      // No condiciona la aparición del partido.
 
-      // Únicamente partidos disputados en
-      // código postal 07150.
-      if (codigoPostal !== CODIGO_POSTAL_ANDRATX) {
-        if (!codigoPostal) {
-          sinPostal++;
-        }
-
-        continue;
-      }
-
-      partidos.set(idFbib, {
-        idFbib,
-        fecha,
-        hora,
-
-        equipoLocal:
-          texto(fila.nameLocalTeam) ??
-          "Equipo local",
-
-        equipoVisitante:
-          texto(fila.nameVisitorTeam) ??
-          "Equipo visitante",
-
-        categoria:
-          texto(fila.nameCategorySigned),
-
-        grupo:
-          texto(fila.nameGroup),
-
-        jornada:
-          texto(fila.numMatchDay),
-
-        competicion:
-          texto(fila.nameCompetition),
-
-        codigoPostal,
-      });
+      partidos.set(
+        partido.idFbib,
+        partido,
+      );
     }
   }
 
   if (consultasFallidas > 0) {
     avisos.push(
       `No se han podido completar ${consultasFallidas} consultas FBIB.`,
-    );
-  }
-
-  if (sinPostal > 0) {
-    avisos.push(
-      `${sinPostal} partidos FBIB no tienen código postal y no se mostrarán automáticamente.`,
     );
   }
 
@@ -631,7 +738,7 @@ async function consultarPartidosFbib(
 }
 
 // ======================================================
-// PARTIDOS YA GUARDADOS
+// PARTIDOS GUARDADOS POR FECHA
 // ======================================================
 
 async function obtenerPartidosGuardados(
@@ -641,22 +748,7 @@ async function obtenerPartidosGuardados(
 ): Promise<FilaPartido[]> {
   const { data, error } = await supabaseServidor
     .from("designaciones_partidos")
-    .select(`
-      id,
-      origen,
-      numero_partido,
-      id_partido_fbib,
-      fecha,
-      hora,
-      equipo_local,
-      equipo_visitante,
-      categoria,
-      grupo,
-      jornada,
-      competicion,
-      instalacion_id,
-      excluido
-    `)
+    .select(COLUMNAS_PARTIDO)
     .eq("temporada_id", temporadaId)
     .gte("fecha", inicio)
     .lte("fecha", fin)
@@ -686,7 +778,244 @@ async function obtenerPartidosGuardados(
 }
 
 // ======================================================
-// FUNCIONES REALIZADAS
+// CORRECCIONES POR IDENTIFICADOR FBIB
+// ======================================================
+
+async function obtenerGuardadosPorIdsFbib(
+  temporadaId: string,
+  idsFbib: string[],
+): Promise<FilaPartido[]> {
+  const ids = Array.from(new Set(idsFbib));
+
+  const resultado: FilaPartido[] = [];
+
+  for (
+    let indice = 0;
+    indice < ids.length;
+    indice += TAMANIO_BLOQUE
+  ) {
+    const bloque = ids.slice(
+      indice,
+      indice + TAMANIO_BLOQUE,
+    );
+
+    const { data, error } =
+      await supabaseServidor
+        .from("designaciones_partidos")
+        .select(COLUMNAS_PARTIDO)
+        .eq("temporada_id", temporadaId)
+        .eq("origen", "fbib")
+        .in("id_partido_fbib", bloque);
+
+    if (error) {
+      throw new Error(
+        `Error consultando las correcciones FBIB: ${error.message}`,
+      );
+    }
+
+    resultado.push(
+      ...((data ?? []) as FilaPartido[]),
+    );
+  }
+
+  return resultado;
+}
+
+// ======================================================
+// RECUPERAR DATOS FBIB DE PARTIDOS MODIFICADOS
+// ======================================================
+
+async function completarDatosFbib(
+  partidosGuardados: FilaPartido[],
+  equipos: EquipoDesignable[],
+  partidosFbib: Map<
+    string,
+    PartidoFbibTemporal
+  >,
+): Promise<string[]> {
+  const avisos: string[] = [];
+
+  const equiposPorId = new Map(
+    equipos.map((equipo) => [
+      equipo.id,
+      equipo,
+    ]),
+  );
+
+  const idsPorEquipo = new Map<
+    string,
+    Set<string>
+  >();
+
+  for (const partido of partidosGuardados) {
+    if (
+      partido.origen !== "fbib" ||
+      !partido.id_partido_fbib ||
+      partidosFbib.has(partido.id_partido_fbib)
+    ) {
+      continue;
+    }
+
+    const equipo = partido.equipo_id
+      ? equiposPorId.get(partido.equipo_id)
+      : null;
+
+    if (!equipo?.idEquipoFbib) {
+      continue;
+    }
+
+    const ids =
+      idsPorEquipo.get(equipo.idEquipoFbib) ??
+      new Set<string>();
+
+    ids.add(partido.id_partido_fbib);
+
+    idsPorEquipo.set(
+      equipo.idEquipoFbib,
+      ids,
+    );
+  }
+
+  const consultas = Array.from(
+    idsPorEquipo.entries(),
+  ).map(async ([idEquipo, ids]) => {
+    const respuesta =
+      await obtenerDatosEsbFbib(
+        `/Match/getByTeamAllSeason/${encodeURIComponent(
+          idEquipo,
+        )}`,
+      );
+
+    for (const valor of coleccion(respuesta)) {
+      const fila = registro(valor);
+
+      if (!fila) {
+        continue;
+      }
+
+      const idLocal = texto(
+        fila.idLocalTeam,
+      );
+
+      const idVisitante = texto(
+        fila.idVisitorTeam,
+      );
+
+      if (
+        idLocal !== idEquipo &&
+        idVisitante !== idEquipo
+      ) {
+        continue;
+      }
+
+      const partido =
+        convertirPartidoFbib(fila);
+
+      if (
+        partido &&
+        ids.has(partido.idFbib)
+      ) {
+        partidosFbib.set(
+          partido.idFbib,
+          partido,
+        );
+      }
+    }
+  });
+
+  const respuestas =
+    await Promise.allSettled(consultas);
+
+  let consultasFallidas = 0;
+
+  for (const respuesta of respuestas) {
+    if (respuesta.status === "rejected") {
+      consultasFallidas++;
+
+      console.error(
+        "[DESIGNACIONES] Error recuperando datos originales FBIB:",
+        respuesta.reason,
+      );
+    }
+  }
+
+  if (consultasFallidas > 0) {
+    avisos.push(
+      "No se ha podido recuperar toda la información original de algunos partidos FBIB guardados.",
+    );
+  }
+
+  return avisos;
+}
+
+// ======================================================
+// INSTALACIONES
+// ======================================================
+
+async function obtenerInstalaciones(
+  partidos: FilaPartido[],
+): Promise<Map<string, FilaInstalacion>> {
+  const ids = Array.from(
+    new Set(
+      partidos
+        .map((partido) =>
+          texto(partido.instalacion_id),
+        )
+        .filter(
+          (id): id is string => id !== null,
+        ),
+    ),
+  );
+
+  const instalaciones = new Map<
+    string,
+    FilaInstalacion
+  >();
+
+  for (
+    let indice = 0;
+    indice < ids.length;
+    indice += TAMANIO_BLOQUE
+  ) {
+    const bloque = ids.slice(
+      indice,
+      indice + TAMANIO_BLOQUE,
+    );
+
+    const { data, error } =
+      await supabaseServidor
+        .from("instalaciones")
+        .select(`
+          id,
+          nombre,
+          nombre_corto,
+          direccion,
+          localidad
+        `)
+        .in("id", bloque);
+
+    if (error) {
+      throw new Error(
+        `Error consultando instalaciones: ${error.message}`,
+      );
+    }
+
+    for (
+      const instalacion of
+      (data ?? []) as FilaInstalacion[]
+    ) {
+      instalaciones.set(
+        instalacion.id,
+        instalacion,
+      );
+    }
+  }
+
+  return instalaciones;
+}
+
+// ======================================================
+// ASIGNACIONES
 // ======================================================
 
 async function obtenerAsignaciones(
@@ -768,9 +1097,20 @@ function calcularEstado(
 
 function convertirGuardados(
   filas: FilaPartido[],
+
   asignacionesPorPartido: Map<
     string,
     FilaAsignacion[]
+  >,
+
+  instalaciones: Map<
+    string,
+    FilaInstalacion
+  >,
+
+  partidosFbib: Map<
+    string,
+    PartidoFbibTemporal
   >,
 ): PartidoListadoDesignacion[] {
   return filas.map((fila) => {
@@ -785,6 +1125,42 @@ function convertirGuardados(
             asignacion.funcion_realizada,
           ) !== null,
       ).length;
+
+    const idPartidoFbib =
+      texto(fila.id_partido_fbib);
+
+    const partidoFbib =
+      fila.origen === "fbib" &&
+      idPartidoFbib
+        ? partidosFbib.get(idPartidoFbib) ??
+          null
+        : null;
+
+    const instalacion =
+      fila.instalacion_id
+        ? instalaciones.get(
+            fila.instalacion_id,
+          ) ?? null
+        : null;
+
+    // Si hay una instalación seleccionada
+    // manualmente, tiene prioridad.
+    //
+    // En caso contrario, usamos siempre
+    // la instalación original de FBIB.
+
+    const nombreInstalacion = instalacion
+      ? (
+          texto(instalacion.nombre_corto) ??
+          texto(instalacion.nombre)
+        )
+      : partidoFbib?.nombreCampo ?? null;
+
+    const esEnCasa = instalacion
+      ? instalacionEnAndratx(instalacion)
+      : perteneceAAndratx(
+          partidoFbib?.codigoPostal ?? null,
+        );
 
     return {
       id: fila.id,
@@ -805,28 +1181,46 @@ function convertirGuardados(
 
       equipoLocal:
         texto(fila.equipo_local) ??
+        partidoFbib?.equipoLocal ??
         "Equipo local",
 
       equipoVisitante:
         texto(fila.equipo_visitante) ??
+        partidoFbib?.equipoVisitante ??
         "Equipo visitante",
 
       categoria:
-        texto(fila.categoria),
+        texto(fila.categoria) ??
+        partidoFbib?.categoria ??
+        null,
 
       grupo:
-        texto(fila.grupo),
+        texto(fila.grupo) ??
+        partidoFbib?.grupo ??
+        null,
 
       jornada:
-        texto(fila.jornada),
+        texto(fila.jornada) ??
+        partidoFbib?.jornada ??
+        null,
 
       competicion:
-        texto(fila.competicion),
+        texto(fila.competicion) ??
+        partidoFbib?.competicion ??
+        null,
 
       instalacionId:
         fila.instalacion_id,
 
-      nombreInstalacion: null,
+      nombreInstalacion,
+
+      nombreCampoFbib:
+        partidoFbib?.nombreCampo ?? null,
+
+      codigoPostalFbib:
+        partidoFbib?.codigoPostal ?? null,
+
+      esEnCasa,
 
       estado:
         calcularEstado(asignaciones),
@@ -838,8 +1232,7 @@ function convertirGuardados(
 
       guardado: true,
 
-      idPartidoFbib:
-        texto(fila.id_partido_fbib),
+      idPartidoFbib,
     };
   });
 }
@@ -852,8 +1245,6 @@ function convertirTemporales(
   partidos: PartidoFbibTemporal[],
 ): PartidoListadoDesignacion[] {
   return partidos.map((partido) => ({
-    // Prefijo para identificar claramente
-    // que todavía NO existe UUID en Supabase.
     id: `fbib:${partido.idFbib}`,
 
     origen: "fbib",
@@ -886,9 +1277,23 @@ function convertirTemporales(
       partido.competicion,
 
     instalacionId: null,
-    nombreInstalacion: null,
+
+    nombreInstalacion:
+      partido.nombreCampo,
+
+    nombreCampoFbib:
+      partido.nombreCampo,
+
+    codigoPostalFbib:
+      partido.codigoPostal,
+
+    esEnCasa:
+      perteneceAAndratx(
+        partido.codigoPostal,
+      ),
 
     estado: "sin_designar",
+
     totalDesignados: 0,
     totalRealizados: 0,
 
@@ -989,7 +1394,9 @@ export async function obtenerListadoDesignaciones(
 
   const avisos: string[] = [];
 
-  // 1. Temporada activa.
+  // --------------------------------------------------
+  // 1. TEMPORADA ACTIVA
+  // --------------------------------------------------
 
   const temporada =
     await obtenerTemporadaActiva();
@@ -1000,6 +1407,7 @@ export async function obtenerListadoDesignaciones(
       semana,
       equiposDesignables: [],
       dias: [],
+
       resumen: {
         total: 0,
         fbib: 0,
@@ -1008,24 +1416,32 @@ export async function obtenerListadoDesignaciones(
         pendientes: 0,
         realizados: 0,
       },
+
       avisos: [
         "No hay una temporada activa configurada.",
       ],
     };
   }
 
-  // 2. Equipos designables.
+  // --------------------------------------------------
+  // 2. EQUIPOS DESIGNABLES
+  // --------------------------------------------------
 
   const equiposDesignables =
     await obtenerEquiposDesignables(
       temporada.id,
     );
 
-  // 3. Consultas de SOLO LECTURA.
-  // No insertamos ni actualizamos partidos.
+  // --------------------------------------------------
+  // 3. CONSULTAR PARTIDOS
+  // --------------------------------------------------
+
+  // El listado sigue siendo de solo lectura.
+  // Los partidos se guardan únicamente cuando
+  // el usuario guarda los cambios del editor.
 
   const [
-    guardados,
+    guardadosPorFecha,
     resultadoFbib,
   ] = await Promise.all([
     obtenerPartidosGuardados(
@@ -1045,34 +1461,131 @@ export async function obtenerListadoDesignaciones(
     ...resultadoFbib.avisos,
   );
 
-  // 4. Consultar asignaciones únicamente
-  // para los partidos guardados.
+  // --------------------------------------------------
+  // 4. BUSCAR CORRECCIONES POR ID FBIB
+  // --------------------------------------------------
 
-  const asignaciones =
-    await obtenerAsignaciones(
+  // Un partido puede haberse trasladado a otra
+  // semana. Buscamos también por su identificador
+  // para evitar mostrarlo en la fecha antigua.
+
+  const guardadosPorId =
+    await obtenerGuardadosPorIdsFbib(
+      temporada.id,
+
+      resultadoFbib.partidos.map(
+        (partido) => partido.idFbib,
+      ),
+    );
+
+  const guardadosMap = new Map<
+    string,
+    FilaPartido
+  >();
+
+  for (
+    const partido of [
+      ...guardadosPorFecha,
+      ...guardadosPorId,
+    ]
+  ) {
+    guardadosMap.set(
+      partido.id,
+      partido,
+    );
+  }
+
+  const todosGuardados =
+    Array.from(guardadosMap.values());
+
+  const guardados = todosGuardados.filter(
+    (partido) =>
+      partido.excluido !== true &&
+      partido.fecha !== null &&
+      partido.fecha >= semana.inicio &&
+      partido.fecha <= semana.fin &&
+      (
+        partido.origen === "fbib" ||
+        partido.origen === "cba"
+      ),
+  );
+
+  // --------------------------------------------------
+  // 5. INFORMACIÓN ORIGINAL FBIB
+  // --------------------------------------------------
+
+  const partidosFbib = new Map<
+    string,
+    PartidoFbibTemporal
+  >(
+    resultadoFbib.partidos.map(
+      (partido) => [
+        partido.idFbib,
+        partido,
+      ],
+    ),
+  );
+
+  // Recuperamos la información federativa de los
+  // partidos cuya fecha original está fuera del
+  // período seleccionado.
+
+  const avisosDatosFbib =
+    await completarDatosFbib(
+      guardados,
+      equiposDesignables,
+      partidosFbib,
+    );
+
+  avisos.push(
+    ...avisosDatosFbib,
+  );
+
+  // --------------------------------------------------
+  // 6. ASIGNACIONES E INSTALACIONES
+  // --------------------------------------------------
+
+  const [
+    asignaciones,
+    instalaciones,
+  ] = await Promise.all([
+    obtenerAsignaciones(
       guardados.map(
         (partido) => partido.id,
       ),
-    );
+    ),
+
+    obtenerInstalaciones(
+      guardados,
+    ),
+  ]);
+
+  // --------------------------------------------------
+  // 7. CONVERTIR PARTIDOS GUARDADOS
+  // --------------------------------------------------
 
   const partidosGuardados =
     convertirGuardados(
       guardados,
       asignaciones,
+      instalaciones,
+      partidosFbib,
     );
 
-  // 5. Evitar duplicar partidos FBIB
-  // ya guardados en Supabase.
+  // --------------------------------------------------
+  // 8. EVITAR DUPLICADOS
+  // --------------------------------------------------
 
   const idsFbibGuardados = new Set(
-    partidosGuardados
+    todosGuardados
       .filter(
         (partido) =>
-          partido.origen === "fbib",
+          partido.origen === "fbib" &&
+          partido.excluido !== true,
       )
       .map(
         (partido) =>
-          partido.idPartidoFbib,
+          texto(partido.id_partido_fbib),
       )
       .filter(
         (id): id is string =>
@@ -1090,30 +1603,33 @@ export async function obtenerListadoDesignaciones(
       ),
     );
 
-  // 6. Unificar FBIB y CBA.
-  //
-  // Los partidos guardados mantienen
-  // todos sus datos modificados en la web.
+  // --------------------------------------------------
+  // 9. UNIFICAR PARTIDOS
+  // --------------------------------------------------
 
   const partidos = [
     ...partidosGuardados,
     ...partidosFbibSinGuardar,
   ];
 
-  // 7. Solo mostrar días con partidos.
-
   const dias = agruparPorDia(
     partidos,
   );
+
+  // --------------------------------------------------
+  // 10. RESPUESTA
+  // --------------------------------------------------
 
   return {
     temporada,
     semana,
     equiposDesignables,
     dias,
+
     resumen: calcularResumen(
       partidos,
     ),
+
     avisos,
   };
 }

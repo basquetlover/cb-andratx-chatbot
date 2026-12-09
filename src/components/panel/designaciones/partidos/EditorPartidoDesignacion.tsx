@@ -1,3 +1,4 @@
+
 import {
   useMemo,
   useRef,
@@ -128,9 +129,12 @@ function asignacionInicial(
     clave: asignacion.id,
     id: asignacion.id,
     personaId: asignacion.personaId,
-    funcionDesignada: asignacion.funcionDesignada,
-    funcionRealizada: asignacion.funcionRealizada,
-    anotaciones: asignacion.anotaciones,
+    funcionDesignada:
+      asignacion.funcionDesignada,
+    funcionRealizada:
+      asignacion.funcionRealizada,
+    anotaciones:
+      asignacion.anotaciones,
   };
 }
 
@@ -168,25 +172,44 @@ function estadoAsignaciones(
 
   return completas.every(
     (asignacion) =>
-      Boolean(asignacion.funcionRealizada),
+      Boolean(
+        asignacion.funcionRealizada,
+      ),
   )
     ? "realizado"
     : "pendiente";
 }
 
-function fechaLegible(fecha: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+function fechaLegible(
+  fecha: string,
+): string {
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(fecha)
+  ) {
     return fecha || "Sin fecha";
   }
 
-  return new Intl.DateTimeFormat("es-ES", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(
-    new Date(`${fecha}T12:00:00Z`),
+  const fechaConvertida = new Date(
+    `${fecha}T12:00:00Z`,
   );
+
+  if (
+    Number.isNaN(
+      fechaConvertida.getTime(),
+    )
+  ) {
+    return fecha;
+  }
+
+  return new Intl.DateTimeFormat(
+    "es-ES",
+    {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    },
+  ).format(fechaConvertida);
 }
 
 // ======================================================
@@ -274,7 +297,9 @@ function SelectorFuncion({
           key={funcion.codigo}
           value={funcion.codigo}
         >
-          {funcion.codigo} · {funcion.nombre}
+          {funcion.codigo}
+          {" · "}
+          {funcion.nombre}
         </option>
       ))}
     </select>
@@ -298,7 +323,9 @@ function SelectorNivel({
 }) {
   const anterior =
     valor !== "" &&
-    !NIVELES.some((nivel) => nivel === valor);
+    !NIVELES.some(
+      (nivel) => nivel === valor,
+    );
 
   return (
     <Campo titulo={titulo}>
@@ -321,7 +348,10 @@ function SelectorNivel({
         )}
 
         {NIVELES.map((nivel, indice) => (
-          <option key={nivel} value={nivel}>
+          <option
+            key={nivel}
+            value={nivel}
+          >
             {indice + 1}. {nivel}
           </option>
         ))}
@@ -334,97 +364,287 @@ function SelectorNivel({
 // SELECTOR DE INSTALACIONES
 // ======================================================
 
+interface SelectorInstalacionProps {
+  valor: string | null;
+
+  origen: "fbib" | "cba";
+
+  instalaciones: InstalacionDesignacion[];
+
+  nombreCampoFbib: string | null;
+  direccionCampoFbib: string | null;
+  localidadCampoFbib: string | null;
+  codigoPostalFbib: string | null;
+
+  disabled: boolean;
+
+  onChange: (valor: string | null) => void;
+}
+
 function SelectorInstalacion({
   valor,
+  origen,
   instalaciones,
+
+  nombreCampoFbib,
+  direccionCampoFbib,
+  localidadCampoFbib,
+  codigoPostalFbib,
+
   disabled,
   onChange,
-}: {
-  valor: string | null;
-  instalaciones: InstalacionDesignacion[];
-  disabled: boolean;
-  onChange: (valor: string | null) => void;
-}) {
-  const seleccionada = instalaciones.find(
-    (instalacion) =>
-      instalacion.id === valor,
-  );
+}: SelectorInstalacionProps) {
+  const esFbib =
+    origen === "fbib";
+
+  const seleccionada =
+    instalaciones.find(
+      (instalacion) =>
+        instalacion.id === valor,
+    );
+
+  const activas =
+    instalaciones.filter(
+      (instalacion) =>
+        instalacion.activa,
+    );
+
+  const inactivas =
+    instalaciones.filter(
+      (instalacion) =>
+        !instalacion.activa,
+    );
+
+  const utilizaFbib =
+    esFbib && !valor;
+
+  const direccionFbib = [
+    direccionCampoFbib,
+    [
+      codigoPostalFbib,
+      localidadCampoFbib,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <div className="space-y-2">
-      <Campo titulo="Instalación del club">
+    <div className="space-y-4">
+
+      {/* INFORMACIÓN ORIGINAL FBIB */}
+
+      {esFbib && (
+        <div
+          className={[
+            "rounded-xl border p-4",
+            utilizaFbib
+              ? "border-primary/40 bg-primary/5"
+              : "border-outline-variant bg-surface-container-low",
+          ].join(" ")}
+        >
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <img
+                src="/img/logo-fbib.svg"
+                alt="FBIB"
+                className="h-7 w-7 object-contain"
+              />
+
+              <span className="text-xs font-bold uppercase tracking-wide text-on-surface-variant">
+                Instalación original FBIB
+              </span>
+            </div>
+
+            {utilizaFbib && (
+              <span className="rounded-full bg-primary px-2.5 py-1 text-[10px] font-bold uppercase text-on-primary">
+                En uso
+              </span>
+            )}
+          </div>
+
+          <p className="text-sm font-bold text-on-surface">
+            {nombreCampoFbib ||
+              "Ubicación no disponible"}
+          </p>
+
+          {direccionFbib && (
+            <p className="mt-1 text-xs text-on-surface-variant">
+              {direccionFbib}
+            </p>
+          )}
+
+          {!nombreCampoFbib && (
+            <p className="mt-2 text-xs text-on-surface-variant">
+              La instalación se obtendrá directamente
+              de FBIB cuando esté disponible.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* SELECTOR */}
+
+      <Campo
+        titulo={
+          esFbib
+            ? "Instalación que se mostrará en la web"
+            : "Instalación del partido"
+        }
+      >
         <select
           value={valor ?? ""}
           disabled={disabled}
           className={CAMPO}
           onChange={(evento) =>
-            onChange(evento.target.value || null)
+            onChange(
+              evento.target.value ||
+                null,
+            )
           }
         >
           <option value="">
-            Sin instalación asignada
+            {esFbib
+              ? nombreCampoFbib
+                ? `FBIB · ${nombreCampoFbib} (predeterminada)`
+                : "Utilizar instalación FBIB (predeterminada)"
+              : "Sin instalación asignada"}
           </option>
 
-          <optgroup label="Instalaciones activas">
-            {instalaciones
-              .filter(
-                (instalacion) =>
-                  instalacion.activa,
-              )
-              .map((instalacion) => (
-                <option
-                  key={instalacion.id}
-                  value={instalacion.id}
-                >
-                  {instalacion.etiqueta}
-                </option>
-              ))}
-          </optgroup>
+          {valor && !seleccionada && (
+            <option
+              value={valor}
+              disabled
+            >
+              Instalación no disponible
+            </option>
+          )}
 
-          {instalaciones.some(
-            (instalacion) => !instalacion.activa,
-          ) && (
+          {activas.length > 0 && (
+            <optgroup label="Instalaciones disponibles">
+              {activas.map(
+                (instalacion) => (
+                  <option
+                    key={instalacion.id}
+                    value={instalacion.id}
+                  >
+                    {instalacion.etiqueta}
+                  </option>
+                ),
+              )}
+            </optgroup>
+          )}
+
+          {inactivas.length > 0 && (
             <optgroup label="Instalaciones anteriores">
-              {instalaciones
-                .filter(
-                  (instalacion) =>
-                    !instalacion.activa,
-                )
-                .map((instalacion) => (
+              {inactivas.map(
+                (instalacion) => (
                   <option
                     key={instalacion.id}
                     value={instalacion.id}
                     disabled={
-                      instalacion.id !== valor
+                      instalacion.id !==
+                      valor
                     }
                   >
-                    {instalacion.etiqueta} (inactiva)
+                    {instalacion.etiqueta}
+                    {" (inactiva)"}
                   </option>
-                ))}
+                ),
+              )}
             </optgroup>
           )}
         </select>
       </Campo>
 
+      {/* INSTALACIÓN MODIFICADA */}
+
       {seleccionada && (
-        <p className="rounded-xl bg-surface-container-low p-3 text-sm text-on-surface-variant">
-          <strong>{seleccionada.nombre}</strong>
+        <div className="space-y-3 rounded-xl border border-outline-variant bg-surface-container-low p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wide text-on-surface-variant">
+              {esFbib
+                ? "Instalación seleccionada manualmente"
+                : "Instalación seleccionada"}
+            </span>
 
-          {seleccionada.direccion &&
-            ` · ${seleccionada.direccion}`}
+            <span className="rounded-full bg-primary px-2.5 py-1 text-[10px] font-bold uppercase text-on-primary">
+              En uso
+            </span>
+          </div>
 
-          {seleccionada.localidad &&
-            ` · ${seleccionada.localidad}`}
+          <div>
+            <p className="text-sm font-bold">
+              {seleccionada.nombre}
+            </p>
 
-          {!seleccionada.activa &&
-            " · Inactiva"}
-        </p>
+            {(seleccionada.direccion ||
+              seleccionada.localidad) && (
+              <p className="mt-1 text-xs text-on-surface-variant">
+                {[
+                  seleccionada.direccion,
+                  seleccionada.localidad,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
+
+            {!seleccionada.activa && (
+              <p className="mt-1 text-xs font-semibold text-error">
+                Instalación inactiva
+              </p>
+            )}
+          </div>
+
+          {esFbib && (
+            <p className="text-xs text-on-surface-variant">
+              Esta instalación sustituirá a la
+              ubicación federativa en la web
+              y en el calendario del club.
+            </p>
+          )}
+
+          {esFbib && !disabled && (
+            <button
+              type="button"
+              onClick={() =>
+                onChange(null)
+              }
+              className="rounded-lg border border-outline-variant px-3 py-2 text-xs font-bold text-primary transition-colors hover:bg-surface-container"
+            >
+              Restablecer instalación FBIB
+            </button>
+          )}
+        </div>
       )}
 
       {valor && !seleccionada && (
         <p className="text-sm text-error">
           La instalación seleccionada ya no está
-          disponible.
+          disponible. Selecciona otra instalación
+          {esFbib
+            ? " o restablece la ubicación FBIB."
+            : "."}
+        </p>
+      )}
+
+      {/* AVISO */}
+
+      {utilizaFbib && (
+        <p className="text-xs text-on-surface-variant">
+          Se utilizará automáticamente la instalación
+          de FBIB. Solo debes seleccionar otra
+          instalación si necesitas corregir la ubicación
+          del partido.
+        </p>
+      )}
+
+      {esFbib && (
+        <p className="text-xs text-on-surface-variant">
+          Modificar la fecha o la hora no obliga
+          a seleccionar una instalación alternativa.
         </p>
       )}
     </div>
@@ -448,11 +668,14 @@ function SelectorPersonal({
   disabled: boolean;
   onChange: (valor: string) => void;
 }) {
-  const [busqueda, setBusqueda] = useState("");
+  const [busqueda, setBusqueda] =
+    useState("");
 
-  const seleccionada = personal.find(
-    (persona) => persona.id === valor,
-  );
+  const seleccionada =
+    personal.find(
+      (persona) =>
+        persona.id === valor,
+    );
 
   const filtrados = useMemo(() => {
     const consulta = busqueda
@@ -469,24 +692,38 @@ function SelectorPersonal({
         ]
           .join(" ")
           .normalize("NFD")
-          .replace(/[\u0300-\u036f]/g, "")
+          .replace(
+            /[\u0300-\u036f]/g,
+            "",
+          )
           .toLocaleLowerCase("es");
 
-        return contenido.includes(consulta);
+        return contenido.includes(
+          consulta,
+        );
       })
-      .sort(compararPersonalPorCodigo);
-  }, [personal, busqueda]);
+      .sort(
+        compararPersonalPorCodigo,
+      );
+  }, [
+    personal,
+    busqueda,
+  ]);
 
-  const tipo = FUNCIONES.find(
-    (funcionActual) =>
-      funcionActual.codigo === funcion,
-  )?.tipo;
+  const tipo =
+    FUNCIONES.find(
+      (funcionActual) =>
+        funcionActual.codigo ===
+        funcion,
+    )?.tipo;
 
   function compatible(
     persona: PersonalDisponibleDesignacion,
   ): boolean {
     const habilitacion =
-      persona.habilitacion.toLocaleLowerCase("es");
+      persona.habilitacion.toLocaleLowerCase(
+        "es",
+      );
 
     return (
       !tipo ||
@@ -497,13 +734,17 @@ function SelectorPersonal({
     );
   }
 
-  const activos = filtrados.filter(
-    (persona) => persona.activo,
-  );
+  const activos =
+    filtrados.filter(
+      (persona) =>
+        persona.activo,
+    );
 
-  const inactivos = filtrados.filter(
-    (persona) => !persona.activo,
-  );
+  const inactivos =
+    filtrados.filter(
+      (persona) =>
+        !persona.activo,
+    );
 
   return (
     <div className="space-y-2">
@@ -514,7 +755,9 @@ function SelectorPersonal({
         placeholder="Buscar por nombre o CBA-001"
         value={busqueda}
         onChange={(evento) =>
-          setBusqueda(evento.target.value)
+          setBusqueda(
+            evento.target.value,
+          )
         }
         aria-label="Buscar árbitro u oficial"
       />
@@ -523,7 +766,10 @@ function SelectorPersonal({
         value={valor}
         disabled={disabled}
         onChange={(evento) => {
-          onChange(evento.target.value);
+          onChange(
+            evento.target.value,
+          );
+
           setBusqueda("");
         }}
         className={CAMPO}
@@ -536,9 +782,12 @@ function SelectorPersonal({
         {seleccionada &&
           !filtrados.some(
             (persona) =>
-              persona.id === seleccionada.id,
+              persona.id ===
+              seleccionada.id,
           ) && (
-            <option value={seleccionada.id}>
+            <option
+              value={seleccionada.id}
+            >
               {seleccionada.codigo}
               {" · "}
               {seleccionada.nombreCompleto}
@@ -547,37 +796,43 @@ function SelectorPersonal({
 
         {activos.length > 0 && (
           <optgroup label="ACTIVOS · orden CBA">
-            {activos.map((persona) => (
-              <option
-                key={persona.id}
-                value={persona.id}
-              >
-                {persona.codigo}
-                {" · "}
-                {persona.nombreCompleto}
-                {compatible(persona)
-                  ? ""
-                  : " · Otra habilitación"}
-              </option>
-            ))}
+            {activos.map(
+              (persona) => (
+                <option
+                  key={persona.id}
+                  value={persona.id}
+                >
+                  {persona.codigo}
+                  {" · "}
+                  {persona.nombreCompleto}
+
+                  {compatible(persona)
+                    ? ""
+                    : " · Otra habilitación"}
+                </option>
+              ),
+            )}
           </optgroup>
         )}
 
         {inactivos.length > 0 && (
           <optgroup label="INACTIVOS · orden CBA">
-            {inactivos.map((persona) => (
-              <option
-                key={persona.id}
-                value={persona.id}
-              >
-                {persona.codigo}
-                {" · "}
-                {persona.nombreCompleto}
-                {compatible(persona)
-                  ? ""
-                  : " · Otra habilitación"}
-              </option>
-            ))}
+            {inactivos.map(
+              (persona) => (
+                <option
+                  key={persona.id}
+                  value={persona.id}
+                >
+                  {persona.codigo}
+                  {" · "}
+                  {persona.nombreCompleto}
+
+                  {compatible(persona)
+                    ? ""
+                    : " · Otra habilitación"}
+                </option>
+              ),
+            )}
           </optgroup>
         )}
       </select>
@@ -587,6 +842,7 @@ function SelectorPersonal({
           {seleccionada.habilitacion}
           {" · "}
           Nivel{" "}
+
           {tipo === "mesa"
             ? seleccionada.nivelMesa ||
               "sin asignar"
@@ -614,12 +870,14 @@ export default function EditorPartidoDesignacion({
       resultadoInicial.partido,
     );
 
-  const [asignaciones, setAsignaciones] =
-    useState<AsignacionFormulario[]>(
-      resultadoInicial.asignaciones.map(
-        asignacionInicial,
-      ),
-    );
+  const [
+    asignaciones,
+    setAsignaciones,
+  ] = useState<AsignacionFormulario[]>(
+    resultadoInicial.asignaciones.map(
+      asignacionInicial,
+    ),
+  );
 
   const [apartado, setApartado] =
     useState<Apartado>("datos");
@@ -630,87 +888,117 @@ export default function EditorPartidoDesignacion({
   const [modificado, setModificado] =
     useState(false);
 
-  const [mensaje, setMensaje] = useState<{
-    tipo: "error" | "informacion";
-    texto: string;
-  } | null>(null);
+  const [mensaje, setMensaje] =
+    useState<{
+      tipo: "error" | "informacion";
+      texto: string;
+    } | null>(null);
 
-  const guardandoRef = useRef(false);
+  const guardandoRef =
+    useRef(false);
 
-  const personal = resultadoInicial.personal;
-  const instalaciones = resultadoInicial.instalaciones;
+  const personal =
+    resultadoInicial.personal;
 
-  const estado = estadoAsignaciones(asignaciones);
+  const instalaciones =
+    resultadoInicial.instalaciones;
 
-  const completos = asignaciones.filter(
-    (asignacion) =>
-      asignacion.personaId &&
-      asignacion.funcionDesignada,
-  );
+  const estado =
+    estadoAsignaciones(
+      asignaciones,
+    );
 
-  const realizados = completos.filter(
-    (asignacion) =>
-      asignacion.funcionRealizada,
-  ).length;
+  const completos =
+    asignaciones.filter(
+      (asignacion) =>
+        asignacion.personaId &&
+        asignacion.funcionDesignada,
+    );
+
+  const realizados =
+    completos.filter(
+      (asignacion) =>
+        asignacion.funcionRealizada,
+    ).length;
 
   const bloqueado =
     !puedeEditar || guardando;
 
   // ====================================================
+  // INSTALACIÓN EFECTIVA
+  // ====================================================
+
+  const instalacion =
+    instalaciones.find(
+      (elemento) =>
+        elemento.id ===
+        partido.instalacionId,
+    );
+
+  const nombreInstalacionEfectiva =
+  instalacion?.nombreCorto ||
+  instalacion?.nombre ||
+  (
+    partido.origen === "fbib"
+      ? partido.nombreCampoFbib
+      : null
+  ) ||
+  null;
+  
+  const instalacionModificada =
+    partido.origen === "fbib" &&
+    Boolean(partido.instalacionId);
+
+  // ====================================================
   // DATOS PARA LA IMAGEN
   // ====================================================
 
-  // Se mantiene el orden de las funciones
-  // designadas. Solo añadimos el código CBA
-  // al nombre completo.
+  const designacionesImagen =
+    useMemo<FilaDesignacionImagen[]>(
+      () =>
+        asignaciones.flatMap(
+          (asignacion) => {
+            if (
+              !asignacion.personaId ||
+              !esFuncion(
+                asignacion.funcionDesignada,
+              )
+            ) {
+              return [];
+            }
 
-  const designacionesImagen = useMemo<
-    FilaDesignacionImagen[]
-  >(
-    () =>
-      asignaciones.flatMap((asignacion) => {
-        if (
-          !asignacion.personaId ||
-          !esFuncion(
-            asignacion.funcionDesignada,
-          )
-        ) {
-          return [];
-        }
+            const persona =
+              personal.find(
+                (elemento) =>
+                  elemento.id ===
+                  asignacion.personaId,
+              );
 
-        const persona = personal.find(
-          (elemento) =>
-            elemento.id ===
-            asignacion.personaId,
-        );
+            if (!persona) {
+              return [];
+            }
 
-        if (!persona) {
-          return [];
-        }
+            const codigo =
+              persona.codigo.trim();
 
-        const codigo = persona.codigo.trim();
+            return [
+              {
+                funcion:
+                  asignacion.funcionDesignada,
 
-        return [
-          {
-            funcion:
-              asignacion.funcionDesignada,
-
-            nombreCompleto:
-              `${persona.nombreCompleto}` +
-              `${codigo ? ` (${codigo})` : ""}`,
+                nombreCompleto:
+                  `${persona.nombreCompleto}` +
+                  `${codigo ? ` (${codigo})` : ""}`,
+              },
+            ];
           },
-        ];
-      }),
-    [
-      asignaciones,
-      personal,
-    ],
-  );
+        ),
 
-  const instalacion = instalaciones.find(
-    (elemento) =>
-      elemento.id === partido.instalacionId,
-  );
+      [
+        asignaciones,
+        personal,
+      ],
+    );
 
   const lugarImagen =
     instalacion?.nombre ||
@@ -748,15 +1036,18 @@ export default function EditorPartidoDesignacion({
           partido.equipoLocal || null,
 
         equipoVisitante:
-          partido.equipoVisitante || null,
+          partido.equipoVisitante ||
+          null,
 
         numeroPartido:
-          partido.numeroPartido || null,
+          partido.numeroPartido ||
+          null,
 
         fechaGeneracion: null,
 
         modificado,
       }),
+
       [
         partido.categoria,
         partido.grupo,
@@ -782,7 +1073,7 @@ export default function EditorPartidoDesignacion({
   // ====================================================
 
   function actualizarPartido<
-    K extends keyof DatosPartidoDesignacion
+    K extends keyof DatosPartidoDesignacion,
   >(
     campo: K,
     valor: DatosPartidoDesignacion[K],
@@ -800,12 +1091,17 @@ export default function EditorPartidoDesignacion({
     clave: string,
     cambios: Partial<AsignacionFormulario>,
   ) {
-    setAsignaciones((anteriores) =>
-      anteriores.map((asignacion) =>
-        asignacion.clave === clave
-          ? { ...asignacion, ...cambios }
-          : asignacion,
-      ),
+    setAsignaciones(
+      (anteriores) =>
+        anteriores.map(
+          (asignacion) =>
+            asignacion.clave === clave
+              ? {
+                  ...asignacion,
+                  ...cambios,
+                }
+              : asignacion,
+        ),
     );
 
     setModificado(true);
@@ -813,22 +1109,27 @@ export default function EditorPartidoDesignacion({
   }
 
   function agregarAsignacion() {
-    setAsignaciones((anteriores) => [
-      ...anteriores,
-      nuevaAsignacion(),
-    ]);
+    setAsignaciones(
+      (anteriores) => [
+        ...anteriores,
+        nuevaAsignacion(),
+      ],
+    );
 
     setApartado("designaciones");
     setModificado(true);
     setMensaje(null);
   }
 
-  function eliminarAsignacion(clave: string) {
-    setAsignaciones((anteriores) =>
-      anteriores.filter(
-        (asignacion) =>
-          asignacion.clave !== clave,
-      ),
+  function eliminarAsignacion(
+    clave: string,
+  ) {
+    setAsignaciones(
+      (anteriores) =>
+        anteriores.filter(
+          (asignacion) =>
+            asignacion.clave !== clave,
+        ),
     );
 
     setModificado(true);
@@ -859,6 +1160,10 @@ export default function EditorPartidoDesignacion({
       return;
     }
 
+    // --------------------------------------------------
+    // VALIDAR DATOS DEL PARTIDO
+    // --------------------------------------------------
+
     if (
       !partido.fecha ||
       !partido.equipoLocal.trim() ||
@@ -868,8 +1173,15 @@ export default function EditorPartidoDesignacion({
         "datos",
         "Debes indicar la fecha, equipo local y equipo visitante.",
       );
+
       return;
     }
+
+    // Solo comprobamos la instalación
+    // si se ha seleccionado manualmente.
+    //
+    // null es válido y conserva la
+    // ubicación original FBIB.
 
     if (
       partido.instalacionId &&
@@ -883,96 +1195,138 @@ export default function EditorPartidoDesignacion({
         "datos",
         "La instalación seleccionada no está disponible.",
       );
+
       return;
     }
 
-    const incompleta = asignaciones.findIndex(
-      (asignacion) =>
-        !asignacion.personaId ||
-        !asignacion.funcionDesignada,
-    );
+    // --------------------------------------------------
+    // VALIDAR DESIGNACIONES EXISTENTES
+    // --------------------------------------------------
+
+    // No es obligatorio tener designaciones.
+    //
+    // Si existen filas, deben estar completas.
+
+    const incompleta =
+      asignaciones.findIndex(
+        (asignacion) =>
+          !asignacion.personaId ||
+          !asignacion.funcionDesignada,
+      );
 
     if (incompleta !== -1) {
       avisar(
         "designaciones",
-        `Completa la persona y la función de la designación ${incompleta + 1}.`,
+        `Completa la persona y la función de la designación ${incompleta + 1} o elimina esa fila.`,
       );
+
       return;
     }
 
-    if (
-      !partido.guardado &&
-      asignaciones.length === 0
-    ) {
-      avisar(
-        "designaciones",
-        "Para guardar por primera vez un partido FBIB debes registrar al menos una designación.",
-      );
-      return;
-    }
+    // Se elimina la restricción anterior:
+    //
+    // Para guardar un partido FBIB por
+    // primera vez ya no es necesario
+    // registrar ninguna designación.
+
+    // --------------------------------------------------
+    // ENVIAR SOLICITUD
+    // --------------------------------------------------
 
     guardandoRef.current = true;
+
     setGuardando(true);
     setMensaje(null);
 
     try {
-      const respuesta = await fetch(API, {
-        method: "POST",
-        credentials: "same-origin",
+      const respuesta =
+        await fetch(API, {
+          method: "POST",
 
-        headers: {
-          "Content-Type": "application/json",
-        },
+          credentials:
+            "same-origin",
 
-        body: JSON.stringify({
-          partido: {
-            id: partido.id,
-            origen: partido.origen,
-            idPartidoFbib: partido.idPartidoFbib,
-
-            fecha: partido.fecha,
-            hora: partido.hora,
-
-            equipoLocal: partido.equipoLocal,
-            equipoVisitante: partido.equipoVisitante,
-
-            categoria: partido.categoria,
-            grupo: partido.grupo,
-            jornada: partido.jornada,
-            competicion: partido.competicion,
-
-            instalacionId: partido.instalacionId,
-
-            nivelMinimoPista:
-              partido.nivelMinimoPista,
-
-            nivelMinimoMesa:
-              partido.nivelMinimoMesa,
-
-            anotaciones: partido.anotaciones,
+          headers: {
+            "Content-Type":
+              "application/json",
           },
 
-          asignaciones: asignaciones.map(
-            (asignacion, orden) => ({
-              id: asignacion.id,
+          body: JSON.stringify({
+            partido: {
+              id:
+                partido.id,
 
-              personaId:
-                asignacion.personaId,
+              origen:
+                partido.origen,
 
-              funcionDesignada:
-                asignacion.funcionDesignada,
+              idPartidoFbib:
+                partido.idPartidoFbib,
 
-              funcionRealizada:
-                asignacion.funcionRealizada,
+              fecha:
+                partido.fecha,
 
-              orden,
+              hora:
+                partido.hora,
+
+              equipoLocal:
+                partido.equipoLocal,
+
+              equipoVisitante:
+                partido.equipoVisitante,
+
+              categoria:
+                partido.categoria,
+
+              grupo:
+                partido.grupo,
+
+              jornada:
+                partido.jornada,
+
+              competicion:
+                partido.competicion,
+
+              // null indica que debe
+              // utilizarse la instalación FBIB.
+
+              instalacionId:
+                partido.instalacionId,
+
+              nivelMinimoPista:
+                partido.nivelMinimoPista,
+
+              nivelMinimoMesa:
+                partido.nivelMinimoMesa,
 
               anotaciones:
-                asignacion.anotaciones,
-            }),
-          ),
-        }),
-      });
+                partido.anotaciones,
+            },
+
+            // Puede enviarse una lista vacía.
+
+            asignaciones:
+              asignaciones.map(
+                (asignacion, orden) => ({
+                  id:
+                    asignacion.id,
+
+                  personaId:
+                    asignacion.personaId,
+
+                  funcionDesignada:
+                    asignacion.funcionDesignada,
+
+                  funcionRealizada:
+                    asignacion.funcionRealizada,
+
+                  orden,
+
+                  anotaciones:
+                    asignacion.anotaciones,
+                }),
+              ),
+          }),
+        });
 
       const resultado =
         (await respuesta.json()) as RespuestaGuardado;
@@ -984,7 +1338,7 @@ export default function EditorPartidoDesignacion({
       ) {
         throw new Error(
           resultado.error ||
-            "No se han podido guardar las designaciones.",
+            "No se han podido guardar los datos del partido.",
         );
       }
 
@@ -1008,6 +1362,7 @@ export default function EditorPartidoDesignacion({
       });
     } finally {
       guardandoRef.current = false;
+
       setGuardando(false);
     }
   }
@@ -1018,12 +1373,15 @@ export default function EditorPartidoDesignacion({
 
   return (
     <div className="space-y-6">
+
       {/* CABECERA */}
 
       <section className="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-5 shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+
           <div>
             <div className="flex flex-wrap gap-2 text-xs font-bold uppercase">
+
               <span className="rounded-lg bg-primary-fixed px-3 py-1 text-on-primary-fixed">
                 {partido.origen}
               </span>
@@ -1041,34 +1399,88 @@ export default function EditorPartidoDesignacion({
                     ? "Pendiente"
                     : "Sin designar"}
               </span>
+
             </div>
 
             <h2 className="mt-4 text-xl font-extrabold text-on-surface">
+
               {partido.equipoLocal ||
                 "Equipo local"}
+
               {" "}
+
               <span className="font-normal text-on-surface-variant">
                 vs
               </span>
+
               {" "}
+
               {partido.equipoVisitante ||
                 "Equipo visitante"}
+
             </h2>
 
             <p className="mt-2 text-sm text-on-surface-variant">
-              {fechaLegible(partido.fecha)}
+
+              {fechaLegible(
+                partido.fecha,
+              )}
 
               {partido.hora
                 ? ` · ${partido.hora}`
                 : ""}
 
               {" · Nº "}
+
               {partido.numeroPartido}
+
             </p>
+
+            {/* UBICACIÓN EFECTIVA */}
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="shrink-0 text-on-surface-variant"
+                aria-hidden="true"
+              >
+                <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
+
+                <circle
+                  cx="12"
+                  cy="10"
+                  r="2.5"
+                />
+              </svg>
+
+              <span className="text-sm font-semibold text-on-surface">
+                {nombreInstalacionEfectiva ||
+                  "Ubicación sin confirmar"}
+              </span>
+
+              {partido.origen === "fbib" && (
+                <span className="rounded-lg bg-surface-container px-2 py-1 text-[10px] font-bold uppercase text-on-surface-variant">
+                  {instalacionModificada
+                    ? "Corregida manualmente"
+                    : "FBIB"}
+                </span>
+              )}
+
+            </div>
+
           </div>
 
           {puedeEditar && (
-            <div className="flex flex-col items-end gap-2">
+            <div className="flex flex-col items-start gap-2 lg:items-end">
+
               <button
                 type="button"
                 disabled={guardando}
@@ -1085,8 +1497,10 @@ export default function EditorPartidoDesignacion({
                   Cambios sin guardar
                 </span>
               )}
+
             </div>
           )}
+
         </div>
       </section>
 
@@ -1124,38 +1538,60 @@ export default function EditorPartidoDesignacion({
       >
         {(
           [
-            ["datos", "Datos del partido"],
-            ["designaciones", "Designaciones"],
-            ["imagen", "Imagen"],
+            [
+              "datos",
+              "Datos del partido",
+            ],
+            [
+              "designaciones",
+              "Designaciones",
+            ],
+            [
+              "imagen",
+              "Imagen",
+            ],
           ] as const
-        ).map(([id, etiqueta]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setApartado(id)}
-            className={
-              "min-h-11 rounded-xl px-4 py-2 text-sm font-bold " +
-              (
-                apartado === id
-                  ? "bg-primary text-on-primary"
-                  : "text-on-surface-variant hover:bg-surface-container"
-              )
-            }
-          >
-            {etiqueta}
-          </button>
-        ))}
+        ).map(
+          ([id, etiqueta]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() =>
+                setApartado(id)
+              }
+              className={
+                "min-h-11 rounded-xl px-4 py-2 text-sm font-bold " +
+                (
+                  apartado === id
+                    ? "bg-primary text-on-primary"
+                    : "text-on-surface-variant hover:bg-surface-container"
+                )
+              }
+            >
+              {etiqueta}
+            </button>
+          ),
+        )}
       </nav>
 
       {/* DATOS DEL PARTIDO */}
 
       {apartado === "datos" && (
         <section className="space-y-5 rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-5 shadow-sm">
-          <h3 className="text-lg font-bold">
-            Información del partido
-          </h3>
+
+          <div>
+            <h3 className="text-lg font-bold">
+              Información del partido
+            </h3>
+
+            <p className="mt-1 text-sm text-on-surface-variant">
+              Modifica los datos del partido
+              independientemente de sus designaciones.
+            </p>
+          </div>
 
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+
             <Texto
               titulo="Número de partido"
               valor={partido.numeroPartido}
@@ -1169,7 +1605,10 @@ export default function EditorPartidoDesignacion({
               valor={partido.fecha}
               disabled={bloqueado}
               onChange={(valor) =>
-                actualizarPartido("fecha", valor)
+                actualizarPartido(
+                  "fecha",
+                  valor,
+                )
               }
             />
 
@@ -1179,7 +1618,10 @@ export default function EditorPartidoDesignacion({
               valor={partido.hora}
               disabled={bloqueado}
               onChange={(valor) =>
-                actualizarPartido("hora", valor)
+                actualizarPartido(
+                  "hora",
+                  valor,
+                )
               }
             />
 
@@ -1254,29 +1696,50 @@ export default function EditorPartidoDesignacion({
                 )
               }
             />
+
           </div>
 
           {/* INSTALACIÓN */}
 
           <div className="border-t border-outline-variant/60 pt-5">
+
             <h4 className="mb-3 font-bold">
               Instalación
             </h4>
 
-            {partido.nombreCampoFbib && (
-              <p className="mb-3 rounded-xl bg-surface-container-low p-3 text-sm">
-                Campo FBIB: {partido.nombreCampoFbib}
-
-                {partido.codigoPostalFbib
-                  ? ` · CP ${partido.codigoPostalFbib}`
-                  : ""}
-              </p>
-            )}
-
             <SelectorInstalacion
-              valor={partido.instalacionId}
-              instalaciones={instalaciones}
-              disabled={bloqueado}
+              valor={
+                partido.instalacionId
+              }
+
+              origen={
+                partido.origen
+              }
+
+              instalaciones={
+                instalaciones
+              }
+
+              nombreCampoFbib={
+                partido.nombreCampoFbib
+              }
+
+              direccionCampoFbib={
+                partido.direccionCampoFbib
+              }
+
+              localidadCampoFbib={
+                partido.localidadCampoFbib
+              }
+
+              codigoPostalFbib={
+                partido.codigoPostalFbib
+              }
+
+              disabled={
+                bloqueado
+              }
+
               onChange={(valor) =>
                 actualizarPartido(
                   "instalacionId",
@@ -1284,34 +1747,56 @@ export default function EditorPartidoDesignacion({
                 )
               }
             />
+
           </div>
 
           {/* NIVELES */}
 
-          <div className="grid gap-4 border-t border-outline-variant/60 pt-5 sm:grid-cols-2">
-            <SelectorNivel
-              titulo="Nivel mínimo de pista"
-              valor={partido.nivelMinimoPista}
-              disabled={bloqueado}
-              onChange={(valor) =>
-                actualizarPartido(
-                  "nivelMinimoPista",
-                  valor,
-                )
-              }
-            />
+          <div className="border-t border-outline-variant/60 pt-5">
 
-            <SelectorNivel
-              titulo="Nivel mínimo de mesa"
-              valor={partido.nivelMinimoMesa}
-              disabled={bloqueado}
-              onChange={(valor) =>
-                actualizarPartido(
-                  "nivelMinimoMesa",
-                  valor,
-                )
-              }
-            />
+            <div className="mb-4">
+              <h4 className="font-bold">
+                Requisitos de designación
+              </h4>
+
+              <p className="mt-1 text-xs text-on-surface-variant">
+                Información opcional para la
+                asignación de árbitros y oficiales.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+
+              <SelectorNivel
+                titulo="Nivel mínimo de pista"
+                valor={
+                  partido.nivelMinimoPista
+                }
+                disabled={bloqueado}
+                onChange={(valor) =>
+                  actualizarPartido(
+                    "nivelMinimoPista",
+                    valor,
+                  )
+                }
+              />
+
+              <SelectorNivel
+                titulo="Nivel mínimo de mesa"
+                valor={
+                  partido.nivelMinimoMesa
+                }
+                disabled={bloqueado}
+                onChange={(valor) =>
+                  actualizarPartido(
+                    "nivelMinimoMesa",
+                    valor,
+                  )
+                }
+              />
+
+            </div>
+
           </div>
 
           {/* ANOTACIONES */}
@@ -1319,7 +1804,9 @@ export default function EditorPartidoDesignacion({
           <Campo titulo="Anotaciones del partido">
             <textarea
               rows={4}
-              value={partido.anotaciones}
+              value={
+                partido.anotaciones
+              }
               disabled={bloqueado}
               onChange={(evento) =>
                 actualizarPartido(
@@ -1330,6 +1817,77 @@ export default function EditorPartidoDesignacion({
               className={CAMPO}
             />
           </Campo>
+
+          {/* INFORMACIÓN DE GUARDADO */}
+
+          {partido.origen === "fbib" && (
+            <div className="rounded-xl border border-outline-variant/60 bg-surface-container-low p-4">
+
+              <div className="flex items-start gap-3">
+
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="mt-0.5 shrink-0 text-primary"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9"
+                  />
+
+                  <path d="M12 11v5M12 8h.01" />
+                </svg>
+
+                <div>
+                  <p className="text-sm font-bold">
+                    Actualización de los datos del club
+                  </p>
+
+                  <p className="mt-1 text-xs leading-relaxed text-on-surface-variant">
+                    Los datos guardados se utilizarán
+                    como corrección de la información
+                    federativa en la web del club.
+                    No es necesario añadir ninguna
+                    designación para guardar el partido.
+                  </p>
+                </div>
+
+              </div>
+
+            </div>
+          )}
+
+          {puedeEditar && (
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant/60 pt-5">
+
+              {modificado && (
+                <span className="text-xs text-on-surface-variant">
+                  Cambios sin guardar
+                </span>
+              )}
+
+              <button
+                type="button"
+                disabled={guardando}
+                onClick={guardarCambios}
+                className="min-h-11 rounded-xl bg-primary px-5 text-sm font-bold text-on-primary disabled:opacity-50"
+              >
+                {guardando
+                  ? "Guardando..."
+                  : "Guardar datos del partido"}
+              </button>
+
+            </div>
+          )}
+
         </section>
       )}
 
@@ -1337,16 +1895,22 @@ export default function EditorPartidoDesignacion({
 
       {apartado === "designaciones" && (
         <section className="space-y-4">
+
           <div className="flex flex-wrap items-center justify-between gap-3">
+
             <div>
               <h3 className="text-lg font-bold">
                 Árbitros y oficiales de mesa
               </h3>
 
               <p className="text-sm text-on-surface-variant">
-                {completos.length} designados
+
+                {completos.length}
+                {" designados"}
                 {" · "}
-                {realizados} funciones realizadas
+                {realizados}
+                {" funciones realizadas"}
+
               </p>
             </div>
 
@@ -1354,127 +1918,171 @@ export default function EditorPartidoDesignacion({
               <button
                 type="button"
                 disabled={guardando}
-                onClick={agregarAsignacion}
-                className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary"
+                onClick={
+                  agregarAsignacion
+                }
+                className="min-h-11 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary disabled:opacity-50"
               >
                 + Añadir designación
               </button>
             )}
+
           </div>
 
           {asignaciones.length === 0 && (
-            <div className="rounded-2xl border border-dashed border-outline-variant bg-surface-container-lowest p-8 text-center text-sm text-on-surface-variant">
-              Todavía no hay designaciones.
+            <div className="rounded-2xl border border-dashed border-outline-variant bg-surface-container-lowest p-8 text-center">
+
+              <p className="text-sm font-semibold">
+                Todavía no hay designaciones.
+              </p>
+
+              <p className="mt-2 text-xs text-on-surface-variant">
+                Puedes guardar los datos del partido
+                sin asignar árbitros ni oficiales de mesa.
+              </p>
+
             </div>
           )}
 
-          {asignaciones.map((asignacion, indice) => (
-            <article
-              key={asignacion.clave}
-              className="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-5 shadow-sm"
-            >
-              <div className="mb-4 flex items-center justify-between">
-                <h4 className="font-bold">
-                  Designación {indice + 1}
-                </h4>
+          {asignaciones.map(
+            (asignacion, indice) => (
+              <article
+                key={
+                  asignacion.clave
+                }
+                className="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-5 shadow-sm"
+              >
 
-                {puedeEditar && (
-                  <button
-                    type="button"
-                    disabled={guardando}
-                    className="rounded-lg px-3 py-2 text-xs font-bold text-error"
-                    onClick={() =>
-                      eliminarAsignacion(
-                        asignacion.clave,
-                      )
-                    }
-                  >
-                    Eliminar
-                  </button>
-                )}
-              </div>
+                <div className="mb-4 flex items-center justify-between">
 
-              <div className="grid gap-4 lg:grid-cols-2">
-                <Campo titulo="Función designada">
-                  <SelectorFuncion
-                    valor={
-                      asignacion.funcionDesignada
-                    }
-                    disabled={bloqueado}
-                    onChange={(valor) =>
-                      actualizarAsignacion(
-                        asignacion.clave,
-                        {
-                          funcionDesignada: valor,
-                        },
-                      )
-                    }
-                  />
-                </Campo>
+                  <h4 className="font-bold">
+                    Designación {indice + 1}
+                  </h4>
 
-                <div>
-                  <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-on-surface-variant">
-                    Árbitro / oficial de mesa
-                  </p>
+                  {puedeEditar && (
+                    <button
+                      type="button"
+                      disabled={guardando}
+                      className="rounded-lg px-3 py-2 text-xs font-bold text-error"
+                      onClick={() =>
+                        eliminarAsignacion(
+                          asignacion.clave,
+                        )
+                      }
+                    >
+                      Eliminar
+                    </button>
+                  )}
 
-                  <SelectorPersonal
-                    valor={asignacion.personaId}
-                    funcion={
-                      asignacion.funcionDesignada
-                    }
-                    personal={personal}
-                    disabled={bloqueado}
-                    onChange={(valor) =>
-                      actualizarAsignacion(
-                        asignacion.clave,
-                        {
-                          personaId: valor,
-                        },
-                      )
-                    }
-                  />
                 </div>
 
-                <Campo titulo="Función realizada">
-                  <SelectorFuncion
+                <div className="grid gap-4 lg:grid-cols-2">
+
+                  <Campo titulo="Función designada">
+
+                    <SelectorFuncion
+                      valor={
+                        asignacion.funcionDesignada
+                      }
+                      disabled={
+                        bloqueado
+                      }
+                      onChange={(valor) =>
+                        actualizarAsignacion(
+                          asignacion.clave,
+                          {
+                            funcionDesignada:
+                              valor,
+                          },
+                        )
+                      }
+                    />
+
+                  </Campo>
+
+                  <div>
+
+                    <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-on-surface-variant">
+                      Árbitro / oficial de mesa
+                    </p>
+
+                    <SelectorPersonal
+                      valor={
+                        asignacion.personaId
+                      }
+                      funcion={
+                        asignacion.funcionDesignada
+                      }
+                      personal={
+                        personal
+                      }
+                      disabled={
+                        bloqueado
+                      }
+                      onChange={(valor) =>
+                        actualizarAsignacion(
+                          asignacion.clave,
+                          {
+                            personaId: valor,
+                          },
+                        )
+                      }
+                    />
+
+                  </div>
+
+                  <Campo titulo="Función realizada">
+
+                    <SelectorFuncion
+                      valor={
+                        asignacion.funcionRealizada ??
+                        ""
+                      }
+                      permitirVacio
+                      disabled={
+                        bloqueado
+                      }
+                      onChange={(valor) =>
+                        actualizarAsignacion(
+                          asignacion.clave,
+                          {
+                            funcionRealizada:
+                              valor || null,
+                          },
+                        )
+                      }
+                    />
+
+                    <p className="mt-1 text-xs text-on-surface-variant">
+                      Se utilizará para las estadísticas.
+                    </p>
+
+                  </Campo>
+
+                  <Texto
+                    titulo="Anotaciones"
                     valor={
-                      asignacion.funcionRealizada ??
-                      ""
+                      asignacion.anotaciones
                     }
-                    permitirVacio
-                    disabled={bloqueado}
+                    disabled={
+                      bloqueado
+                    }
                     onChange={(valor) =>
                       actualizarAsignacion(
                         asignacion.clave,
                         {
-                          funcionRealizada:
-                            valor || null,
+                          anotaciones: valor,
                         },
                       )
                     }
                   />
 
-                  <p className="mt-1 text-xs text-on-surface-variant">
-                    Se utilizará para las estadísticas.
-                  </p>
-                </Campo>
+                </div>
 
-                <Texto
-                  titulo="Anotaciones"
-                  valor={asignacion.anotaciones}
-                  disabled={bloqueado}
-                  onChange={(valor) =>
-                    actualizarAsignacion(
-                      asignacion.clave,
-                      {
-                        anotaciones: valor,
-                      },
-                    )
-                  }
-                />
-              </div>
-            </article>
-          ))}
+              </article>
+            ),
+          )}
+
         </section>
       )}
 
@@ -1482,7 +2090,9 @@ export default function EditorPartidoDesignacion({
 
       {apartado === "imagen" && (
         <section className="space-y-4">
+
           <div className="rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-5">
+
             <h3 className="text-lg font-bold">
               Imagen de designaciones
             </h3>
@@ -1491,6 +2101,7 @@ export default function EditorPartidoDesignacion({
               PNG con la plantilla del C.B. Andratx
               y códigos CBA junto a cada nombre.
             </p>
+
           </div>
 
           {modificado && (
@@ -1511,20 +2122,26 @@ export default function EditorPartidoDesignacion({
 
           {designacionesImagen.length === 0 && (
             <div className="rounded-xl bg-surface-container-low p-4 text-sm">
-              Añade al menos una persona designada.
+              Para generar una imagen es necesario
+              añadir al menos una persona designada.
             </div>
           )}
 
           {imagenDisponible ? (
             <GeneradorImagenDesignacion
-              datos={datosImagen}
-              designaciones={designacionesImagen}
+              datos={
+                datosImagen
+              }
+              designaciones={
+                designacionesImagen
+              }
               escudoSrc="/favicon.svg"
               nombreClub="CLUB BÀSQUET ANDRATX"
               mostrarBotonDescarga
             />
           ) : (
             <div className="rounded-2xl border border-dashed border-outline-variant bg-surface-container-lowest p-8 text-center">
+
               <p className="text-sm text-on-surface-variant">
                 La imagen estará disponible cuando
                 el partido esté guardado, con
@@ -1532,33 +2149,44 @@ export default function EditorPartidoDesignacion({
                 cambios pendientes.
               </p>
 
-              {modificado && puedeEditar && (
-                <button
-                  type="button"
-                  disabled={guardando}
-                  onClick={guardarCambios}
-                  className="mt-4 min-h-11 rounded-xl bg-primary px-5 text-sm font-bold text-on-primary"
-                >
-                  Guardar cambios
-                </button>
-              )}
+              {(modificado ||
+                !partido.guardado) &&
+                puedeEditar && (
+                  <button
+                    type="button"
+                    disabled={guardando}
+                    onClick={
+                      guardarCambios
+                    }
+                    className="mt-4 min-h-11 rounded-xl bg-primary px-5 text-sm font-bold text-on-primary disabled:opacity-50"
+                  >
+                    {guardando
+                      ? "Guardando..."
+                      : "Guardar cambios"}
+                  </button>
+                )}
 
               {designacionesImagen.length === 0 &&
                 puedeEditar && (
                   <button
                     type="button"
                     onClick={() =>
-                      setApartado("designaciones")
+                      setApartado(
+                        "designaciones",
+                      )
                     }
                     className="ml-2 mt-4 min-h-11 rounded-xl border border-primary px-5 text-sm font-bold text-primary"
                   >
                     Ir a designaciones
                   </button>
                 )}
+
             </div>
           )}
+
         </section>
       )}
+
     </div>
   );
 }

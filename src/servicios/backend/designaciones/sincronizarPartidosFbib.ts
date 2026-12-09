@@ -44,6 +44,7 @@ interface PartidoFbib {
 
 interface PartidoNuevo {
   origen: "fbib";
+
   numero_partido: string;
   id_partido_fbib: string;
 
@@ -78,7 +79,9 @@ export interface OpcionesSincronizacionFbib {
 
 export interface ResultadoSincronizacionFbib {
   consultados: number;
+
   encontradosAndratx: number;
+
   importados: number;
   existentes: number;
 
@@ -86,6 +89,12 @@ export interface ResultadoSincronizacionFbib {
   sinCodigoPostal: number;
   sinIdentificador: number;
   erroresConsulta: number;
+
+  // Se conserva por compatibilidad con
+  // los consumidores de este servicio.
+  //
+  // La sincronización ya no excluye
+  // automáticamente ningún partido.
 
   excluidosExistentes: number;
 
@@ -151,11 +160,29 @@ function obtenerColeccion(
       return contenido;
     }
 
-    const objeto = obtenerRegistro(contenido);
+    const objeto =
+      obtenerRegistro(contenido);
 
     if (objeto) {
-      return Object.values(objeto);
+      return obtenerColeccion(objeto);
     }
+  }
+
+  if ("idMatch" in datos) {
+    return [datos];
+  }
+
+  const valores =
+    Object.values(datos);
+
+  if (
+    valores.length > 0 &&
+    valores.every(
+      (elemento) =>
+        obtenerRegistro(elemento) !== null,
+    )
+  ) {
+    return valores;
   }
 
   return [];
@@ -164,58 +191,74 @@ function obtenerColeccion(
 function convertirPartidoFbib(
   valor: unknown,
 ): PartidoFbib | null {
-  const partido = obtenerRegistro(valor);
+  const partido =
+    obtenerRegistro(valor);
 
   if (!partido) {
     return null;
   }
 
   return {
-    idMatch: convertirTexto(
-      partido.idMatch,
-    ),
+    idMatch:
+      convertirTexto(
+        partido.idMatch,
+      ),
 
-    idLocalTeam: convertirTexto(
-      partido.idLocalTeam,
-    ),
+    idLocalTeam:
+      convertirTexto(
+        partido.idLocalTeam,
+      ),
 
-    idVisitorTeam: convertirTexto(
-      partido.idVisitorTeam,
-    ),
+    idVisitorTeam:
+      convertirTexto(
+        partido.idVisitorTeam,
+      ),
 
-    nameLocalTeam: convertirTexto(
-      partido.nameLocalTeam,
-    ),
+    nameLocalTeam:
+      convertirTexto(
+        partido.nameLocalTeam,
+      ),
 
-    nameVisitorTeam: convertirTexto(
-      partido.nameVisitorTeam,
-    ),
+    nameVisitorTeam:
+      convertirTexto(
+        partido.nameVisitorTeam,
+      ),
 
-    matchDay: convertirTexto(
-      partido.matchDay,
-    ),
+    matchDay:
+      convertirTexto(
+        partido.matchDay,
+      ),
 
-    postalCodeField: convertirTexto(
-      partido.postalCodeField,
-    ),
+    postalCodeField:
+      convertirTexto(
+        partido.postalCodeField,
+      ),
 
-    nameCategorySigned: convertirTexto(
-      partido.nameCategorySigned,
-    ),
+    nameCategorySigned:
+      convertirTexto(
+        partido.nameCategorySigned,
+      ),
 
-    nameCompetition: convertirTexto(
-      partido.nameCompetition,
-    ),
+    nameCompetition:
+      convertirTexto(
+        partido.nameCompetition,
+      ),
 
-    nameGroup: convertirTexto(
-      partido.nameGroup,
-    ),
+    nameGroup:
+      convertirTexto(
+        partido.nameGroup,
+      ),
 
-    numMatchDay: convertirTexto(
-      partido.numMatchDay,
-    ),
+    numMatchDay:
+      convertirTexto(
+        partido.numMatchDay,
+      ),
   };
 }
+
+// ======================================================
+// FECHAS
+// ======================================================
 
 function obtenerFechaHora(
   valor: string | null,
@@ -224,19 +267,29 @@ function obtenerFechaHora(
   hora: string | null;
 } {
   const coincidencia = valor?.match(
-    /^(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2})/,
+    /^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?/,
   );
 
+  const fecha =
+    coincidencia?.[1] ?? null;
+
   return {
-    fecha: coincidencia?.[1] ?? null,
-    hora: coincidencia?.[2] ?? null,
+    fecha:
+      fecha && fechaValida(fecha)
+        ? fecha
+        : null,
+
+    hora:
+      coincidencia?.[2] ?? null,
   };
 }
 
 function fechaValida(
   valor: string,
 ): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(valor)
+  ) {
     return false;
   }
 
@@ -246,7 +299,8 @@ function fechaValida(
 
   return (
     !Number.isNaN(fecha.getTime()) &&
-    fecha.toISOString().slice(0, 10) === valor
+    fecha.toISOString().slice(0, 10) ===
+      valor
   );
 }
 
@@ -254,7 +308,8 @@ function obtenerMeses(
   inicio: string,
   fin: string,
 ): number[] {
-  const meses = new Set<number>();
+  const meses =
+    new Set<number>();
 
   const fecha = new Date(
     `${inicio.slice(0, 7)}-01T12:00:00Z`,
@@ -277,6 +332,10 @@ function obtenerMeses(
   return Array.from(meses);
 }
 
+// ======================================================
+// UBICACIÓN
+// ======================================================
+
 function normalizarCodigoPostal(
   valor: string | null,
 ): string | null {
@@ -293,10 +352,16 @@ function normalizarCodigoPostal(
     : null;
 }
 
+// ======================================================
+// RESULTADO
+// ======================================================
+
 function crearResultado(): ResultadoSincronizacionFbib {
   return {
     consultados: 0,
+
     encontradosAndratx: 0,
+
     importados: 0,
     existentes: 0,
 
@@ -304,6 +369,9 @@ function crearResultado(): ResultadoSincronizacionFbib {
     sinCodigoPostal: 0,
     sinIdentificador: 0,
     erroresConsulta: 0,
+
+    // Nunca se excluyen partidos existentes
+    // durante esta sincronización.
 
     excluidosExistentes: 0,
 
@@ -318,12 +386,13 @@ function crearResultado(): ResultadoSincronizacionFbib {
 async function obtenerEquiposDesignables(
   temporadaId: string,
 ): Promise<EquipoDesignable[]> {
-  const { data, error } = await supabaseServidor
-    .from("equipos")
-    .select("id, id_equipo_fbib")
-    .eq("temporada_id", temporadaId)
-    .eq("designable", true)
-    .eq("activo", true);
+  const { data, error } =
+    await supabaseServidor
+      .from("equipos")
+      .select("id, id_equipo_fbib")
+      .eq("temporada_id", temporadaId)
+      .eq("designable", true)
+      .eq("activo", true);
 
   if (error) {
     throw new Error(
@@ -331,20 +400,28 @@ async function obtenerEquiposDesignables(
     );
   }
 
-  return (data ?? []).flatMap((equipo) => {
-    const idFbib = convertirTexto(
-      equipo.id_equipo_fbib,
-    );
+  return (data ?? []).flatMap(
+    (equipo) => {
+      const idFbib =
+        convertirTexto(
+          equipo.id_equipo_fbib,
+        );
 
-    if (!idFbib) {
-      return [];
-    }
+      if (!idFbib) {
+        return [];
+      }
 
-    return [{
-      id: String(equipo.id),
-      idEquipoFbib: idFbib,
-    }];
-  });
+      return [
+        {
+          id:
+            String(equipo.id),
+
+          idEquipoFbib:
+            idFbib,
+        },
+      ];
+    },
+  );
 }
 
 // ======================================================
@@ -355,11 +432,12 @@ async function obtenerPartidosFbib(
   idEquipoFbib: string,
   mes: number,
 ): Promise<PartidoFbib[]> {
-  const respuesta = await obtenerDatosEsbFbib(
-    `/Match/getByTeamAndMonth/${encodeURIComponent(
-      idEquipoFbib,
-    )}/${mes}`,
-  );
+  const respuesta =
+    await obtenerDatosEsbFbib(
+      `/Match/getByTeamAndMonth/${encodeURIComponent(
+        idEquipoFbib,
+      )}/${mes}`,
+    );
 
   return obtenerColeccion(respuesta)
     .map(convertirPartidoFbib)
@@ -374,25 +452,33 @@ async function obtenerPartidosFbib(
 // ======================================================
 
 async function obtenerPartidosExistentes(
+  temporadaId: string,
   idsFbib: string[],
 ): Promise<Set<string>> {
-  const encontrados = new Set<string>();
+  const encontrados =
+    new Set<string>();
+
+  const ids = Array.from(
+    new Set(idsFbib),
+  );
 
   for (
     let indice = 0;
-    indice < idsFbib.length;
+    indice < ids.length;
     indice += TAMANIO_BLOQUE
   ) {
-    const bloque = idsFbib.slice(
+    const bloque = ids.slice(
       indice,
       indice + TAMANIO_BLOQUE,
     );
 
-    const { data, error } = await supabaseServidor
-      .from("designaciones_partidos")
-      .select("id_partido_fbib")
-      .eq("origen", "fbib")
-      .in("id_partido_fbib", bloque);
+    const { data, error } =
+      await supabaseServidor
+        .from("designaciones_partidos")
+        .select("id_partido_fbib")
+        .eq("origen", "fbib")
+        .eq("temporada_id", temporadaId)
+        .in("id_partido_fbib", bloque);
 
     if (error) {
       throw new Error(
@@ -400,10 +486,19 @@ async function obtenerPartidosExistentes(
       );
     }
 
+    // Se tienen en cuenta todos los
+    // registros existentes.
+    //
+    // También aquellos que se hubieran
+    // excluido anteriormente.
+    //
+    // Esto evita crear duplicados.
+
     for (const fila of data ?? []) {
-      const id = convertirTexto(
-        fila.id_partido_fbib,
-      );
+      const id =
+        convertirTexto(
+          fila.id_partido_fbib,
+        );
 
       if (id) {
         encontrados.add(id);
@@ -415,80 +510,114 @@ async function obtenerPartidosExistentes(
 }
 
 // ======================================================
-// EXCLUIR PARTIDOS FUERA DE ANDRATX
+// PREPARAR NUEVO PARTIDO
 // ======================================================
 
-async function excluirPartidosExistentes(
-  idsFbib: string[],
-): Promise<number> {
-  if (idsFbib.length === 0) {
-    return 0;
-  }
+function prepararPartidoNuevo(
+  partido: PartidoFbib,
+  equipo: EquipoDesignable,
+  temporadaId: string,
+  idFbib: string,
+  fecha: string,
+  hora: string | null,
+): PartidoNuevo {
+  const ahora =
+    new Date().toISOString();
 
-  let totalExcluidos = 0;
+  return {
+    origen: "fbib",
+
+    numero_partido:
+      idFbib,
+
+    id_partido_fbib:
+      idFbib,
+
+    temporada_id:
+      temporadaId,
+
+    equipo_id:
+      equipo.id,
+
+    fecha,
+    hora,
+
+    equipo_local:
+      partido.nameLocalTeam ??
+      "Equipo local",
+
+    equipo_visitante:
+      partido.nameVisitorTeam ??
+      "Equipo visitante",
+
+    categoria:
+      partido.nameCategorySigned,
+
+    grupo:
+      partido.nameGroup,
+
+    jornada:
+      partido.numMatchDay,
+
+    competicion:
+      partido.nameCompetition,
+
+    // Por defecto utilizamos la
+    // ubicación original de FBIB.
+    //
+    // No se selecciona automáticamente
+    // ninguna instalación de Supabase.
+
+    instalacion_id: null,
+
+    estado: "sin_designar",
+
+    excluido: false,
+
+    created_at: ahora,
+    updated_at: ahora,
+  };
+}
+
+// ======================================================
+// INSERTAR NUEVOS PARTIDOS
+// ======================================================
+
+async function insertarPartidosNuevos(
+  partidos: PartidoNuevo[],
+): Promise<number> {
+  let totalImportados = 0;
 
   for (
     let indice = 0;
-    indice < idsFbib.length;
+    indice < partidos.length;
     indice += TAMANIO_BLOQUE
   ) {
-    const bloque = idsFbib.slice(
+    const bloque = partidos.slice(
       indice,
       indice + TAMANIO_BLOQUE,
     );
 
-    // Consultar primero los que todavía
-    // aparecen como no excluidos.
-
-    const { data, error } = await supabaseServidor
-      .from("designaciones_partidos")
-      .select("id")
-      .eq("origen", "fbib")
-      .in("id_partido_fbib", bloque)
-      .eq("excluido", false);
-
-    if (error) {
-      throw new Error(
-        `Error consultando partidos fuera de Andratx: ${error.message}`,
-      );
-    }
-
-    const ids = (data ?? [])
-      .map((fila) => fila.id)
-      .filter(
-        (id): id is string =>
-          typeof id === "string",
-      );
-
-    if (ids.length === 0) {
+    if (bloque.length === 0) {
       continue;
     }
 
-    // Solo modificamos el estado de exclusión.
-    // No tocamos los datos del partido,
-    // las designaciones ni las funciones realizadas.
-
-    const { error: errorActualizar } =
+    const { error } =
       await supabaseServidor
         .from("designaciones_partidos")
-        .update({
-          excluido: true,
-          updated_at: new Date().toISOString(),
-        })
-        .in("id", ids)
-        .eq("origen", "fbib")
-        .eq("excluido", false);
+        .insert(bloque);
 
-    if (errorActualizar) {
+    if (error) {
       throw new Error(
-        `Error excluyendo partidos fuera de Andratx: ${errorActualizar.message}`,
+        `Error guardando partidos FBIB: ${error.message}`,
       );
     }
 
-    totalExcluidos += ids.length;
+    totalImportados +=
+      bloque.length;
   }
 
-  return totalExcluidos;
+  return totalImportados;
 }
 
 // ======================================================
@@ -498,11 +627,13 @@ async function excluirPartidosExistentes(
 export async function sincronizarPartidosFbib(
   opciones: OpcionesSincronizacionFbib,
 ): Promise<ResultadoSincronizacionFbib> {
-  const resultado = crearResultado();
+  const resultado =
+    crearResultado();
 
-  const temporadaId = convertirTexto(
-    opciones.temporadaId,
-  );
+  const temporadaId =
+    convertirTexto(
+      opciones.temporadaId,
+    );
 
   if (!temporadaId) {
     throw new Error(
@@ -524,9 +655,10 @@ export async function sincronizarPartidosFbib(
   // 1. EQUIPOS DESIGNABLES
   // --------------------------------------------------
 
-  const equipos = await obtenerEquiposDesignables(
-    temporadaId,
-  );
+  const equipos =
+    await obtenerEquiposDesignables(
+      temporadaId,
+    );
 
   if (equipos.length === 0) {
     resultado.avisos.push(
@@ -540,45 +672,59 @@ export async function sincronizarPartidosFbib(
   // 2. CONSULTAR PARTIDOS FBIB
   // --------------------------------------------------
 
-  const meses = obtenerMeses(
-    opciones.inicio,
-    opciones.fin,
-  );
+  const meses =
+    obtenerMeses(
+      opciones.inicio,
+      opciones.fin,
+    );
 
-  const consultas = equipos.flatMap(
-    (equipo) =>
-      meses.map(async (mes) => ({
-        equipo,
-        partidos: await obtenerPartidosFbib(
-          equipo.idEquipoFbib,
-          mes,
+  const consultas =
+    equipos.flatMap(
+      (equipo) =>
+        meses.map(
+          async (mes) => ({
+            equipo,
+
+            partidos:
+              await obtenerPartidosFbib(
+                equipo.idEquipoFbib,
+                mes,
+              ),
+          }),
         ),
-      })),
-  );
+    );
 
-  const respuestas = await Promise.allSettled(
-    consultas,
-  );
+  const respuestas =
+    await Promise.allSettled(
+      consultas,
+    );
+
+  // Partidos candidatos a la importación
+  // automática en Supabase.
+  //
+  // Únicamente se importan automáticamente
+  // los partidos disputados en Andratx.
+  //
+  // Los partidos visitantes se consultan
+  // directamente desde FBIB en el listado
+  // y pueden guardarse manualmente.
 
   const candidatos = new Map<
     string,
     PartidoNuevo
   >();
 
-  // IDs cuya ubicación federativa se ha
-  // comprobado y está fuera de Andratx
-  // o no dispone de código postal válido.
-
-  const idsNoPermitidos = new Set<string>();
-
-  const idsRevisados = new Set<string>();
+  const idsRevisados =
+    new Set<string>();
 
   // --------------------------------------------------
   // 3. VALIDAR CADA PARTIDO
   // --------------------------------------------------
 
   for (const respuesta of respuestas) {
-    if (respuesta.status === "rejected") {
+    if (
+      respuesta.status === "rejected"
+    ) {
       resultado.erroresConsulta++;
 
       console.error(
@@ -589,10 +735,16 @@ export async function sincronizarPartidosFbib(
       continue;
     }
 
-    const { equipo, partidos } = respuesta.value;
+    const {
+      equipo,
+      partidos,
+    } = respuesta.value;
 
     for (const partido of partidos) {
-      const { fecha, hora } = obtenerFechaHora(
+      const {
+        fecha,
+        hora,
+      } = obtenerFechaHora(
         partido.matchDay,
       );
 
@@ -604,8 +756,10 @@ export async function sincronizarPartidosFbib(
         continue;
       }
 
-      // Un equipo designable debe participar,
-      // pero puede ser local o visitante.
+      // Debe participar al menos un
+      // equipo configurado como designable.
+      //
+      // No exigimos que figure como local.
 
       const participa =
         partido.idLocalTeam ===
@@ -617,22 +771,27 @@ export async function sincronizarPartidosFbib(
         continue;
       }
 
-      const idFbib = partido.idMatch;
+      const idFbib =
+        partido.idMatch;
 
       if (!idFbib) {
         resultado.sinIdentificador++;
+
         continue;
       }
 
-      if (idsRevisados.has(idFbib)) {
+      if (
+        idsRevisados.has(idFbib)
+      ) {
         continue;
       }
 
       idsRevisados.add(idFbib);
+
       resultado.consultados++;
 
       // ----------------------------------------------
-      // FILTRO POR CÓDIGO POSTAL
+      // CLASIFICACIÓN POR UBICACIÓN
       // ----------------------------------------------
 
       const codigoPostal =
@@ -640,13 +799,28 @@ export async function sincronizarPartidosFbib(
           partido.postalCodeField,
         );
 
+      // Los partidos sin código postal
+      // válido no se importan automáticamente.
+      //
+      // No se excluyen los registros
+      // existentes y siguen disponibles
+      // en el listado general de partidos.
+
       if (!codigoPostal) {
         resultado.sinCodigoPostal++;
 
-        idsNoPermitidos.add(idFbib);
-
         continue;
       }
+
+      // Los partidos fuera de Andratx
+      // no necesitan importarse de forma
+      // automática para aparecer en el panel.
+      //
+      // Pueden consultarse y guardarse
+      // manualmente desde su ficha.
+      //
+      // Si ya están guardados, conservamos
+      // todos sus datos y designaciones.
 
       if (
         codigoPostal !==
@@ -654,147 +828,131 @@ export async function sincronizarPartidosFbib(
       ) {
         resultado.fueraAndratx++;
 
-        idsNoPermitidos.add(idFbib);
-
         continue;
       }
 
-      // El partido se disputa en código
-      // postal 07150, sin importar cuál
-      // de los equipos figure como local.
+      // ----------------------------------------------
+      // PARTIDO EN ANDRATX
+      // ----------------------------------------------
 
       resultado.encontradosAndratx++;
 
-      const ahora = new Date().toISOString();
+      candidatos.set(
+        idFbib,
 
-      candidatos.set(idFbib, {
-        origen: "fbib",
-
-        numero_partido: idFbib,
-        id_partido_fbib: idFbib,
-
-        temporada_id: temporadaId,
-        equipo_id: equipo.id,
-
-        fecha,
-        hora,
-
-        equipo_local:
-          partido.nameLocalTeam ??
-          "Equipo local",
-
-        equipo_visitante:
-          partido.nameVisitorTeam ??
-          "Equipo visitante",
-
-        categoria:
-          partido.nameCategorySigned,
-
-        grupo:
-          partido.nameGroup,
-
-        jornada:
-          partido.numMatchDay,
-
-        competicion:
-          partido.nameCompetition,
-
-        instalacion_id: null,
-
-        estado: "sin_designar",
-        excluido: false,
-
-        created_at: ahora,
-        updated_at: ahora,
-      });
+        prepararPartidoNuevo(
+          partido,
+          equipo,
+          temporadaId,
+          idFbib,
+          fecha,
+          hora,
+        ),
+      );
     }
   }
 
   // --------------------------------------------------
-  // 4. EXCLUIR PARTIDOS YA IMPORTADOS
-  //    QUE NO SE JUEGAN EN ANDRATX
+  // 4. CONSERVAR PARTIDOS YA GUARDADOS
   // --------------------------------------------------
 
-  resultado.excluidosExistentes =
-    await excluirPartidosExistentes(
-      Array.from(idsNoPermitidos),
-    );
+  // IMPORTANTE:
+  //
+  // La sincronización ya no excluye partidos
+  // por disputarse fuera de Andratx.
+  //
+  // Tampoco excluye partidos que carezcan
+  // de código postal.
+  //
+  // La ubicación federativa puede ser errónea
+  // o haber sido corregida manualmente.
+  //
+  // No se realizan operaciones UPDATE
+  // ni DELETE sobre partidos existentes.
+
+  resultado.excluidosExistentes = 0;
 
   // --------------------------------------------------
   // 5. COMPROBAR DUPLICADOS
   // --------------------------------------------------
 
-  const idsCandidatos = Array.from(
-    candidatos.keys(),
-  );
+  const idsCandidatos =
+    Array.from(
+      candidatos.keys(),
+    );
 
   if (idsCandidatos.length > 0) {
     const existentes =
       await obtenerPartidosExistentes(
+        temporadaId,
         idsCandidatos,
       );
 
-    resultado.existentes = existentes.size;
+    resultado.existentes =
+      existentes.size;
+
+    // Únicamente preparamos los partidos
+    // que todavía no existen en Supabase.
+    //
+    // Los datos de partidos ya guardados
+    // no se sobrescriben con datos FBIB.
 
     const nuevos = Array.from(
       candidatos.entries(),
     )
       .filter(
-        ([id]) => !existentes.has(id),
+        ([id]) =>
+          !existentes.has(id),
       )
       .map(
-        ([, partido]) => partido,
+        ([, partido]) =>
+          partido,
       );
 
     // ------------------------------------------------
     // 6. INSERTAR LOS NUEVOS
     // ------------------------------------------------
 
-    for (
-      let indice = 0;
-      indice < nuevos.length;
-      indice += TAMANIO_BLOQUE
-    ) {
-      const bloque = nuevos.slice(
-        indice,
-        indice + TAMANIO_BLOQUE,
+    resultado.importados =
+      await insertarPartidosNuevos(
+        nuevos,
       );
-
-      const { error } = await supabaseServidor
-        .from("designaciones_partidos")
-        .insert(bloque);
-
-      if (error) {
-        throw new Error(
-          `Error guardando partidos FBIB: ${error.message}`,
-        );
-      }
-
-      resultado.importados += bloque.length;
-    }
   }
 
   // --------------------------------------------------
   // 7. AVISOS
   // --------------------------------------------------
 
-  if (resultado.excluidosExistentes > 0) {
-    resultado.avisos.push(
-      `Se han excluido ${resultado.excluidosExistentes} partidos FBIB ya guardados que no tienen confirmada una sede con código postal 07150.`,
-    );
-  }
-
-  if (resultado.erroresConsulta > 0) {
+  if (
+    resultado.erroresConsulta > 0
+  ) {
     resultado.avisos.push(
       `${resultado.erroresConsulta} consultas FBIB han fallado.`,
     );
   }
 
-  if (resultado.sinCodigoPostal > 0) {
+  if (
+    resultado.sinCodigoPostal > 0
+  ) {
     resultado.avisos.push(
-      `${resultado.sinCodigoPostal} partidos no tienen código postal válido y se han descartado.`,
+      `${resultado.sinCodigoPostal} partidos no tienen código postal válido. ` +
+      "Se podrán consultar desde el listado de partidos con ubicación sin confirmar.",
     );
   }
+
+  if (
+    resultado.sinIdentificador > 0
+  ) {
+    resultado.avisos.push(
+      `${resultado.sinIdentificador} partidos no tienen identificador FBIB válido.`,
+    );
+  }
+
+  // Los partidos visitantes no generan
+  // ningún aviso de exclusión.
+  //
+  // Su aparición en el listado es un
+  // comportamiento normal del sistema.
 
   return resultado;
 }
